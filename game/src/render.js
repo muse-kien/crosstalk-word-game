@@ -1,0 +1,282 @@
+// DOM rendering for CROSSTALK: the Front Page, the Teletype Stage (play),
+// the Edition Proof Sheet and the Press Credentials dossier.
+//
+// Every screen is built from the engine state in game.js, so what a
+// screenshot shows is exactly what a player sees. Feedback is always
+// position + shape + colour + a text label: rail stamps read LOCKED /
+// VALID DECOY / GARBLED, zone lamps read CLEAR / 1 SWAP / 2+ SWAPS, and
+// the sync gauge prints its ratio in tabular numerals.
+
+import { HINTS, canTransmit, clearedCount, currentWire, railCounts } from './game.js';
+import { ACHIEVEMENTS, LEAGUES, editionHeadline, leagueFor } from './scoring.js';
+import { railWord } from './puzzle.js';
+
+const STAMP = {
+  LOCKED: { sym: '✓', label: 'LOCKED', cls: 'ok' },
+  'VALID DECOY': { sym: '⚠', label: 'VALID DECOY', cls: 'warn' },
+  GARBLED: { sym: '✕', label: 'GARBLED', cls: 'err' },
+};
+const ZONE = {
+  CLEAR: { sym: '●', cls: 'ok' },
+  '1 SWAP': { sym: '◐', cls: 'warn' },
+  '2+ SWAPS': { sym: '○', cls: 'err' },
+};
+
+export function lampsHtml(used, total = 4) {
+  let out = '';
+  for (let i = 0; i < total; i += 1) out += `<span class="lamp ${i < total - used ? 'on' : 'off'}">●</span>`;
+  return out;
+}
+
+function stepperHtml(game) {
+  return game.edition.wires.map((w, i) => {
+    const r = game.results[i];
+    const cls = r ? (r.solved ? 'done' : 'missed') : i === game.wireIndex ? 'active' : '';
+    return `<span class="dot ${cls}">${r ? (r.solved ? '●' : '✕') : i === game.wireIndex ? '◉' : '○'}</span>`;
+  }).join(' ');
+}
+
+function masthead(view, title) {
+  const p = view.profile;
+  const league = leagueFor(p.xp);
+  return `<header class="masthead">
+    <button class="brand" data-action="front">CROSSTALK</button>
+    <span class="issue">ISSUE #${view.editionNo} · ${view.dateLabel} · OFFLINE WIRE</span>
+    <span class="chrome">
+      <span class="pill gold">◆ ${view.game ? view.game.ink : 3} INK</span>
+      <span class="pill">SCORE <b class="num">${view.game ? view.game.score : 0}</b></span>
+      <span class="pill">🔥 <b class="num">${p.streak}</b> DAY STREAK</span>
+      <span class="pill league">${league.current.name.toUpperCase()}</span>
+      <button class="iconbtn" data-action="stats" title="Press Credentials">STATS</button>
+      <button class="iconbtn" data-action="sound" title="Toggle sound">${view.soundOn ? 'SOUND ON' : 'SOUND OFF'}</button>
+    </span>
+  </header>`;
+}
+
+// ---------------- Front Page (start + how-to-play) ----------------
+
+export function renderFront(view) {
+  const p = view.profile;
+  const league = leagueFor(p.xp);
+  return `${masthead(view)}
+  <main class="front">
+    <section class="front-left">
+      <h1 class="bigtitle">CROSSTALK</h1>
+      <p class="tagline">The night-shift wire editor game. Two dispatches collided on one
+      teletype tape — <b>unbraid them</b>.</p>
+      <div class="demo card">
+        <div class="demo-label">THE TWIST IN 3 SECONDS — TAPE: W R I A N I D N</div>
+        <div class="demo-rails">
+          <div class="demo-rail a">INK RAIL → <b>W I N D</b></div>
+          <div class="demo-rail b">VERMILION RAIL → <b>R A I N</b></div>
+        </div>
+        <p class="demo-note">Split the jammed tape onto two rails <b>without ever changing
+        letter order</b>. No anagrams, no guessing grid — pure signal separation.</p>
+      </div>
+      <button class="cta" data-action="play">▶ PLAY DAILY DISPATCH — 5 WIRES</button>
+      <div class="modes">
+        <div class="mode card"><b>PRACTICE DESK</b><span>Any of the 15 Desk Beats, 4 difficulty tiers.</span></div>
+        <div class="mode card"><b>ENDLESS WIRE</b><span>Survival run: 3 desk lives, wires keep escalating.</span></div>
+        <div class="mode card"><b>TRIPLE-WIRE</b><span>Master mode: 4+4+4 across 3 rails (Navy · Vermilion · Pine).</span></div>
+      </div>
+      <p class="front-meta">LEAGUE: <b>${league.current.name}</b> · <span class="num">${p.xp}</span> XP
+      ${league.next ? `· next: ${league.next.name} at <span class="num">${league.next.xp}</span> XP` : '· top tier'}
+      · EDITIONS FILED <span class="num">${p.editions}</span> · HOT-PRESS STREAK <span class="num">${p.hotStreak}</span></p>
+    </section>
+    <aside class="howto card" aria-label="How to play">
+      <h2>HOW TO PLAY</h2>
+      <h3>THE TWIST</h3>
+      <p>Two words were riffle-shuffled onto <b>one tape</b>, each keeping its own
+      left-to-right order. Lift tiles to the <span class="ink-a">Upper Ink rail</span> or drop
+      them to the <span class="ink-b">Lower Vermilion rail</span> until <b>both rails read as
+      real English words</b>. Rails are interchangeable — either word may ride either rail.</p>
+      <h3>RULES</h3>
+      <ul>
+        <li>A Daily Dispatch is <b>5 wires</b>: 4+4 → 5+5 → 5+6 → 5+5 + 1 static letter → 6+6 blind.</li>
+        <li>You have <b>4 Transmits</b> (Signal Lamps) per wire. TRANSMIT arms only when every tile is placed and the rail counts fit.</li>
+        <li>Wire 4 hides one <b>rogue static letter</b>: eject it into the <b>✕ Static Clip</b> or the wire cannot clear.</li>
+        <li><b>Rule of Player Cleverness:</b> ANY valid pair of English words that fits the tape wins — a non-canonical split earns the <b>ALT-WIRE BONUS +75</b>.</li>
+        <li>After each Transmit, read the feedback: rail stamps, the 3-zone signal bar and the sync gauge (below).</li>
+      </ul>
+      <h3>READING FEEDBACK</h3>
+      <ul>
+        <li><span class="stamp ok">✓ LOCKED</span> real word · <span class="stamp warn">⚠ VALID DECOY</span> real word, but it strands the other rail · <span class="stamp err">✕ GARBLED</span> not a word.</li>
+        <li>Zones: <b>● CLEAR</b> segment perfect · <b>◐ 1 SWAP</b> one tile crossed · <b>○ 2+ SWAPS</b> two or more crossed.</li>
+      </ul>
+      <h3>CONTROLS</h3>
+      <div class="controls">
+        <span><kbd>←</kbd><kbd>→</kbd> move cursor</span><span><kbd>↑</kbd>/<kbd>W</kbd> Ink rail</span>
+        <span><kbd>↓</kbd>/<kbd>S</kbd> Vermilion rail</span><span><kbd>Space</kbd> cycle tile</span>
+        <span><kbd>X</kbd> eject to Static Clip</span><span><kbd>Enter</kbd> TRANSMIT</span>
+        <span><kbd>Tab</kbd> swap rails</span><span><kbd>U</kbd> undo</span>
+        <span><kbd>R</kbd> clear unlocked</span><span><kbd>H</kbd> hint tray</span>
+        <span>Mouse: click a tile to cycle it; click its top/bottom half to send it to that rail.</span>
+      </div>
+      <h3>SCORING &amp; INK</h3>
+      <p>Base 150–400 per wire · <b>+50</b> per unused lamp · <b>+100</b> Clean Press (no Ink) ·
+      <b>+75</b> Alt-Wire · <b>+50</b> Par Pace · combo +25/+50/+75/+100 for back-to-back clears.
+      You carry <b>◆ Ink Credits</b> (start 3, +1 for a First-Strike solve): Pin Anchor 1◆ ·
+      Rail Heads 1◆ · Clear Line 2◆.</p>
+    </aside>
+  </main>`;
+}
+
+// ---------------- Play screen ----------------
+
+function railPreview(w, rail, label, stamp) {
+  const word = railWord(w.def.tiles, w.assignment, rail);
+  const target = rail === 'A' ? w.def.lenA : w.def.lenB;
+  const boxes = [];
+  const shown = Math.max(target, word.length);
+  for (let i = 0; i < shown; i += 1) {
+    boxes.push(`<span class="slot ${i < word.length ? 'filled' : ''}">${i < word.length ? word[i] : '_'}</span>`);
+  }
+  const s = stamp ? STAMP[stamp] : null;
+  return `<div class="rail rail-${rail.toLowerCase()}">
+    <span class="rail-label">TRACK ${rail} — ${label}</span>
+    <span class="slots">${boxes.join('')}</span>
+    <span class="rail-count num">${word.length}/${target}</span>
+    ${s ? `<span class="stamp ${s.cls}">${s.sym} ${s.label}</span>` : '<span class="stamp ghost">AWAITING TRANSMIT</span>'}
+  </div>`;
+}
+
+function tapeHtml(w) {
+  const tiles = w.def.tiles.map((t, i) => {
+    const a = w.assignment[i];
+    const cls = a === 'A' ? 'up' : a === 'B' ? 'down' : a === 'X' ? 'ejected' : 'flat';
+    const ghost = a === 'A' ? '▲' : a === 'B' ? '▼' : a === 'X' ? '✕' : '·';
+    return `<button class="tile ${cls} ${i === w.cursor ? 'cursor' : ''} ${w.pinned[i] ? 'pinned' : ''}"
+      data-action="tile" data-index="${i}" aria-label="tile ${t.ch} position ${i + 1}">
+      <span class="ghost">${ghost}</span><span class="ch">${t.ch}</span>${w.pinned[i] ? '<span class="rivet">◆</span>' : ''}
+    </button>`;
+  }).join('');
+  return `<div class="tape"><div class="perf">${'■'.repeat(46)}</div>
+    <div class="tiles">${tiles}</div><div class="perf">${'■'.repeat(46)}</div></div>`;
+}
+
+export function renderPlay(view) {
+  const game = view.game;
+  const w = currentWire(game);
+  const fb = w.lastFeedback;
+  const counts = railCounts(game);
+  const zones = fb ? fb.zones.map((z, i) => {
+    const m = ZONE[z];
+    return `<span class="zone ${m.cls}">SEG ${i + 1} ${m.sym} ${z}</span>`;
+  }).join('') : '<span class="zone">SEG 1 — NO TRANSMIT YET</span><span class="zone">SEG 2 —</span><span class="zone">SEG 3 —</span>';
+  const syncPips = fb ? '█'.repeat(fb.sync) + '░'.repeat(Math.max(0, fb.scored - fb.sync)) : '░'.repeat(w.def.tiles.filter((t) => t.rail !== 'X').length);
+  const log = w.log.length ? w.log.map((r) => `<div class="receipt">#${r.n}&nbsp; ${r.wordA} / ${r.wordB} · <span class="num">${r.sync}/${r.scored}</span> SYNC · ${r.zones.map((z) => ZONE[z].sym).join(' ')} ${r.zones.join(' · ')}${r.solved ? ' · ✓ CLEARED' : ''}</div>`).join('')
+    : '<div class="receipt muted">No transmissions yet — place every tile, then press TRANSMIT.</div>';
+  const resolved = w.status !== 'playing';
+  const result = game.results[game.results.length - 1];
+  const banner = resolved && result ? `<div class="banner ${result.solved ? 'win' : 'lose'}">
+      <b>${result.solved ? `✓ WIRE ${w.def.number} CLEARED — ${w.def.wordA} / ${w.def.wordB}` : `✕ WIRE ${w.def.number} MISSED — ANSWER: ${w.def.wordA} / ${w.def.wordB}`}</b>
+      ${result.altWire ? '<span class="stamp gold">★ ALT-WIRE BONUS +75 — your split beat the pressroom!</span>' : ''}
+      <span class="breakdown">${result.lines.map(([k, v]) => `${k} <b class="num">+${v}</b>`).join(' · ')}</span>
+      <button class="cta small" data-action="next">${game.wireIndex + 1 >= game.edition.wires.length ? 'SEE PROOF SHEET ↵' : 'NEXT WIRE →'}</button>
+    </div>` : '';
+  const hintTray = view.hintOpen ? `<div class="hints">${HINTS.map((h) => `
+      <button class="hint card" data-action="hint" data-hint="${h.id}" ${game.ink < h.cost ? 'disabled' : ''}>
+      <b>${h.name} — ${h.cost}◆</b><span>${h.blurb}</span></button>`).join('')}</div>` : '';
+  return `${masthead(view)}
+  <main class="play">
+    <div class="wirestrip">
+      <span class="stepper">${stepperHtml(game)}</span>
+      <b>WIRE ${w.def.number} OF 5</b>
+      ${w.def.blind ? '<span class="stamp err">BLIND WIRE — NO CLUE</span>' : `<span class="pill">DESK BEAT: ${w.def.beat.toUpperCase()}</span>`}
+      <span class="targets">RAILS TAKE <b class="num">${w.def.lenA} + ${w.def.lenB}</b> LETTERS${w.def.hasStatic ? ' + 1 STATIC ✕' : ''}</span>
+      <span class="lamps">SIGNALS ${lampsHtml(w.lampsUsed)}</span>
+      <span class="timer num">⏱ ${String(Math.floor(w.elapsed / 60)).padStart(2, '0')}:${String(w.elapsed % 60).padStart(2, '0')} / PAR ${w.def.parSeconds}s</span>
+    </div>
+    <section class="stage card">
+      ${railPreview(w, 'A', 'INK', fb?.stampA)}
+      ${tapeHtml(w)}
+      ${railPreview(w, 'B', 'VERMILION', fb?.stampB)}
+      ${w.def.hasStatic ? `<div class="clip">✕ STATIC CLIP: ${counts.x}/1 EJECTED — the rogue letter rides here, not on a rail.</div>` : ''}
+      <div class="feedback"><span class="zones">${zones}</span>
+        <span class="sync">SYNC [<span class="pips">${syncPips}</span>] <b class="num">${fb ? `${fb.sync} / ${fb.scored}` : '—'}</b> IN SYNC</span></div>
+    </section>
+    ${banner}
+    <div class="dock">
+      <button data-action="undo">UNDO (U)</button>
+      <button data-action="swap">SWAP RAILS ⇅ (Tab)</button>
+      <button data-action="clear">CLEAR (R)</button>
+      <button data-action="hints">HINT TRAY (H) — ◆ ${game.ink}</button>
+      <button class="transmit" data-action="transmit" ${canTransmit(game) ? '' : 'disabled'}>TRANSMIT ↵</button>
+    </div>
+    ${hintTray}
+    <section class="log card"><h3>TRANSMISSION LOG — WIRE ${w.def.number}</h3>${log}</section>
+    <p class="rulesline">RULES: split the tape onto 2 rails — letter order never changes · ↑ Ink · ↓ Vermilion · X ejects static · Enter = TRANSMIT · any two real words win (+75 if not the intended pair).</p>
+  </main>`;
+}
+
+// ---------------- Proof sheet ----------------
+
+export function renderProof(view) {
+  const game = view.game;
+  const cleared = clearedCount(game);
+  const league = leagueFor(view.profile.xp);
+  const rows = game.results.map((r, i) => `<tr>
+      <td class="num">W${i + 1}</td><td><b>${r.wire.wordA}</b> / <b>${r.wire.wordB}</b>${r.altWire ? ' <span class="stamp gold">★ ALT-WIRE +75</span>' : ''}</td>
+      <td>${r.wire.blind ? 'Blind' : r.wire.beat}</td>
+      <td class="num">${r.solved ? `${r.transmitsUsed}/4 transmits` : 'missed'}</td>
+      <td class="num"><b>${r.points}</b> pts</td></tr>`).join('');
+  const slip = `CROSSTALK #${view.editionNo} · ${cleared}/5 · ${game.score} pts · Streak 🔥${view.profile.streak}\n${game.results.map((r, i) => `W${i + 1} ${'●'.repeat(r.solved ? r.transmitsUsed : 4)}${'○'.repeat(r.solved ? 4 - r.transmitsUsed : 0)}${r.altWire ? ' ★' : ''}`).join('  ')}`;
+  return `${masthead(view)}
+  <main class="proof">
+    <h1 class="headline">${editionHeadline(cleared)}</h1>
+    <p class="sub">EDITION #${view.editionNo} · ${view.dateLabel} · TOTAL <b class="num">${game.score}</b> PTS · INK LEFT ◆ ${game.ink}</p>
+    <table class="prooftable"><thead><tr><th>Wire</th><th>Unbraided pair</th><th>Desk Beat</th><th>Transmits</th><th>Points</th></tr></thead>
+    <tbody>${rows}</tbody></table>
+    <div class="xpbar card"><b>PRESS LEAGUE — ${league.current.name.toUpperCase()}</b>
+      <div class="bar"><div class="fill" style="width:${Math.round(league.progress * 100)}%"></div></div>
+      <span class="num">${view.profile.xp} XP</span>${league.next ? ` · next tier ${league.next.name} at <span class="num">${league.next.xp}</span> XP` : ' · highest tier reached'}</div>
+    <div class="slip card"><h3>SHAREABLE TELETYPE SLIP</h3><pre>${slip}</pre></div>
+    <div class="ctas">
+      <button class="cta small" data-action="play">PLAY AGAIN</button>
+      <button class="cta small ghost" data-action="stats">VIEW CREDENTIALS</button>
+      <button class="cta small ghost" data-action="front">FRONT PAGE</button>
+    </div>
+  </main>`;
+}
+
+// ---------------- Stats / credentials dossier ----------------
+
+export function renderStats(view) {
+  const p = view.profile;
+  const league = leagueFor(p.xp);
+  const solvePct = p.wiresPlayed ? Math.round((p.wiresCleared / p.wiresPlayed) * 100) : 0;
+  const kpis = [
+    ['Editions Filed', p.editions], ['Wire Solve %', `${solvePct}%`], ['Daily Streak', `${p.streak} days`],
+    ['Best Hot-Press', `${p.bestHotStreak} days`], ['Alt-Wires Found', p.altWires], ['Lifetime Score', p.lifetimeScore],
+  ].map(([k, v]) => `<div class="kpi card"><span>${k}</span><b class="num">${v}</b></div>`).join('');
+  const ladder = LEAGUES.map((l) => `<span class="rung ${p.xp >= l.xp ? 'reached' : ''} ${league.current.name === l.name ? 'current' : ''}">${l.name}<small class="num">${l.xp} XP</small></span>`).join('<span class="arrow">→</span>');
+  const maxDist = Math.max(1, ...p.transmitDist);
+  const distLabels = ['1 transmit', '2 transmits', '3 transmits', '4 transmits', 'Missed'];
+  const dist = p.transmitDist.map((n, i) => `<div class="distrow"><span>${distLabels[i]}</span><span class="bar sm"><span class="fill" style="width:${Math.round((n / maxDist) * 100)}%"></span></span><b class="num">${n}</b></div>`).join('');
+  const archiveDays = Object.keys(p.archive).sort().slice(-14);
+  const archive = archiveDays.length ? archiveDays.map((d) => {
+    const c = p.archive[d];
+    const cls = c === 5 ? 'gold' : c >= 3 ? 'ok' : 'low';
+    return `<span class="day ${cls}" title="${d}">${d.slice(5)}<b class="num">${c}/5</b></span>`;
+  }).join('') : '<span class="day">No editions filed yet — play today\'s Dispatch.</span>';
+  const wall = ACHIEVEMENTS.map((a) => {
+    const got = p.achievements[a.id];
+    return `<div class="badge ${got ? 'unlocked' : 'locked'}"><b>${got ? '◆' : '◇'} ${a.name}</b><span>${a.rule}</span><small>${got ? `Earned ${got}` : 'Locked'}</small></div>`;
+  }).join('');
+  return `${masthead(view)}
+  <main class="stats">
+    <h1 class="headline sm">PRESS CREDENTIALS — DOSSIER</h1>
+    <div class="kpis">${kpis}</div>
+    <section class="card block"><h3>PRESS LEAGUE LADDER — YOU ARE ${league.current.name.toUpperCase()} (${p.xp} XP) · PRESS PASSES HELD: ${p.pressPasses}</h3>
+      <div class="ladder">${ladder}</div>
+      <div class="bar"><div class="fill" style="width:${Math.round(league.progress * 100)}%"></div></div></section>
+    <div class="twocol">
+      <section class="card block"><h3>TRANSMIT DISTRIBUTION</h3>${dist}</section>
+      <section class="card block"><h3>14-DAY EDITION ARCHIVE (CLICK A DAY IN THE FULL GAME TO REPLAY ITS SEEDED DISPATCH)</h3>
+        <div class="archive">${archive}</div></section>
+    </div>
+    <section class="card block"><h3>ACHIEVEMENTS WALL — INK STAMPS</h3><div class="wall">${wall}</div></section>
+    <div class="ctas"><button class="cta small" data-action="front">FRONT PAGE</button>
+    <button class="cta small ghost" data-action="play">PLAY DAILY DISPATCH</button></div>
+  </main>`;
+}

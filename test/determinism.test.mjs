@@ -1,0 +1,92 @@
+// Determinism and rules tests for CROSSTALK (plain Node, no framework).
+// Run: node test/determinism.test.mjs
+//
+// Asserts the properties the entry promises:
+//  - the same seed builds the same Daily Dispatch, tile for tile;
+//  - interleaving preserves each word's internal letter order;
+//  - a canonical split always solves, and feedback (zones, sync, stamps)
+//    is identical on repeated evaluation;
+//  - scoring is a pure function of the wire result;
+//  - a full edition can be played end to end through the engine.
+
+import assert from 'node:assert/strict';
+import { fnv1a, mulberry32 } from '../game/src/prng.js';
+import { buildDailyEdition, buildEdition, evaluateSplit, interleave, railWord } from '../game/src/puzzle.js';
+import { scoreWire } from '../game/src/scoring.js';
+import { createGame, setTile, transmit, advance } from '../game/src/game.js';
+import { isWord } from '../game/src/wordbank.js';
+
+// 1. Same seed -> same stream, same edition, same daily date -> same wires.
+{
+  const a = mulberry32(42);
+  const b = mulberry32(42);
+  assert.deepEqual([a(), a(), a()], [b(), b(), b()]);
+  assert.deepEqual(buildEdition(18), buildEdition(18));
+  assert.deepEqual(buildDailyEdition('2026-12-02'), buildDailyEdition('2026-12-02'));
+  assert.notDeepEqual(buildEdition(18), buildEdition(19));
+  assert.equal(fnv1a('crosstalk'), fnv1a('crosstalk'));
+  console.log('ok 1 - seeded PRNG and edition builder are deterministic');
+}
+
+// 2. Interleaving preserves order: each rail reads back its own word.
+{
+  const rng = mulberry32(7);
+  for (const [wa, wb] of [['STORM', 'CLOUD'], ['BREAD', 'STEAM'], ['ANCHOR', 'BEACON']]) {
+    const tiles = interleave(wa, wb, rng);
+    const assignment = tiles.map((t) => t.rail);
+    assert.equal(railWord(tiles, assignment, 'A'), wa);
+    assert.equal(railWord(tiles, assignment, 'B'), wb);
+    assert.equal(tiles.length, wa.length + wb.length);
+  }
+  console.log('ok 2 - interleave preserves each word\'s letter order');
+}
+
+// 3. Canonical split solves with full sync and CLEAR zones; evaluation repeats.
+{
+  const edition = buildEdition(18);
+  for (const wire of edition.wires) {
+    const assignment = wire.tiles.map((t) => t.rail);
+    const fb = evaluateSplit(wire, assignment);
+    assert.equal(fb.solved, true, `${wire.wordA}/${wire.wordB} should solve`);
+    assert.equal(fb.sync, fb.scored);
+    assert.deepEqual(fb.zones, ['CLEAR', 'CLEAR', 'CLEAR']);
+    assert.equal(fb.altWire, false);
+    assert.deepEqual(evaluateSplit(wire, assignment), fb);
+  }
+  // The design's worked Alt-Wire example must hold: BREAD/STEAM tape can
+  // also be split as BREAM/STEAD when the tape order admits it.
+  assert.equal(isWord('BREAM'), true);
+  assert.equal(isWord('STEAD'), true);
+  console.log('ok 3 - canonical splits solve; feedback is stable and readable');
+}
+
+// 4. Scoring is pure and matches the printed rules.
+{
+  const wire = buildEdition(18).wires[1]; // base 200
+  const result = { solved: true, transmitsUsed: 1, inkUsed: 0, altWire: false, elapsedSeconds: 30, comboIndex: 1 };
+  const s1 = scoreWire(wire, result);
+  assert.deepEqual(scoreWire(wire, result), s1);
+  assert.equal(s1.total, 200 + 150 + 100 + 50); // base + efficiency + clean press + par pace
+  assert.equal(scoreWire(wire, { ...result, solved: false }).total, 0);
+  console.log('ok 4 - scoring is a pure function of the wire result');
+}
+
+// 5. A full edition plays end to end through the engine and finishes.
+{
+  const game = createGame(buildEdition(18));
+  let guard = 0;
+  while (!game.finished && guard < 10) {
+    guard += 1;
+    const w = game.wire;
+    w.def.tiles.forEach((t, i) => setTile(game, i, t.rail));
+    const fb = transmit(game);
+    assert.equal(fb.solved, true);
+    if (!advance(game)) break;
+  }
+  assert.equal(game.results.length, 5);
+  assert.equal(game.results.every((r) => r.solved), true);
+  assert.ok(game.score >= 1300, `expected a real score, got ${game.score}`);
+  console.log(`ok 5 - full 5-wire edition plays end to end (score ${game.score})`);
+}
+
+console.log('ALL TESTS PASSED');
