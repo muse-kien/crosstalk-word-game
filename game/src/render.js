@@ -8,7 +8,7 @@
 // the sync gauge prints its ratio in tabular numerals.
 
 import { HINTS, canTransmit, clearedCount, currentWire, railCounts } from './game.js';
-import { ACHIEVEMENTS, LEAGUES, editionHeadline, leagueFor } from './scoring.js';
+import { ACHIEVEMENTS, LAMPS_PER_WIRE, LEAGUES, editionHeadline, leagueFor } from './scoring.js';
 import { railWord } from './puzzle.js';
 
 const STAMP = {
@@ -74,7 +74,9 @@ export function renderFront(view) {
         letter order</b>. No anagrams, no guessing grid — pure signal separation.</p>
       </div>
       <button class="cta" data-action="play">▶ PLAY DAILY DISPATCH — 5 WIRES</button>
+      <button class="cta ghost" data-action="practice">▸ NEW AT THE DESK? RUN THE TRAINING WIRE FIRST</button>
       <div class="modes">
+        <div class="mode card"><b>THE TRAINING WIRE — 2-MINUTE ONBOARDING</b><span>One gentle 4+4 wire with the Desk Coach at your elbow: it watches your tape and tells you the next move until your first clear. Unscored — your profile never hears about it.</span></div>
         <div class="mode card"><b>THE DAILY DISPATCH — 5 WIRES</b><span>4+4 → 5+5 → 5+6 → 5+5 + 1 static letter → 6+6 blind. One seeded edition a day; past editions wait in the Archive.</span></div>
         <div class="mode card"><b>THE INK DESK</b><span>3 hint tools — Pin Anchor · Rail Heads · Clear Line — paid in ◆ Ink, earned back on First-Strike solves.</span></div>
         <div class="mode card"><b>PRESS LEAGUE &amp; ARCHIVE</b><span>6 league tiers, daily streaks with Press Pass shields, 12 ink-stamp achievements, a 14-day replayable archive.</span></div>
@@ -119,6 +121,74 @@ export function renderFront(view) {
       Rail Heads 1◆ · Clear Line 2◆. Undoing a hint refunds its Ink.</p>
     </aside>
   </main>`;
+}
+
+// ---------------- Desk Coach (Training Wire onboarding) ----------------
+
+/**
+ * The Desk Coach's current note, as a pure function of the wire state:
+ * the same tape always earns the same advice, so the determinism test
+ * can pin every step. Steps walk a first-time player from an untouched
+ * tape to their first clear (or a gentle post-mortem on a miss).
+ */
+export function coachStep(game) {
+  const w = game.wire;
+  const placed = w.assignment.filter((a) => a !== null).length;
+  const total = w.def.tiles.length;
+  if (w.status === 'cleared') {
+    return {
+      title: '✓ CLEARED — THAT IS THE WHOLE GAME',
+      body: 'You unbraided the tape. A Daily Dispatch is five wires exactly like this one, '
+        + 'each a little longer, with Signal Lamps, Ink hints and a score on the line. '
+        + 'Press FINISH TRAINING, then take the Dispatch.',
+    };
+  }
+  if (w.status === 'missed') {
+    return {
+      title: 'OUT OF LAMPS — NO SHAME IN IT',
+      body: `The pair was ${w.def.wordA} / ${w.def.wordB}. Watch how each word's letters keep `
+        + 'their left-to-right order on the tape — that order is the only clue you ever get. '
+        + 'Run the Training Wire again, or take the Dispatch and learn on the clock.',
+    };
+  }
+  if (w.lastFeedback) {
+    const left = LAMPS_PER_WIRE - w.lampsUsed;
+    return {
+      title: 'READ THE DESK\'S ANSWER',
+      body: 'The stamps grade each rail (✓ LOCKED real word · ⚠ VALID DECOY real word that strands '
+        + 'the other rail · ✕ GARBLED). The zone bar grades the tape in thirds: fix only the '
+        + `crossed segments, then TRANSMIT again — ${left} lamp${left === 1 ? '' : 's'} left.`,
+    };
+  }
+  if (canTransmit(game)) {
+    return {
+      title: 'STEP 3 OF 3 — TRANSMIT',
+      body: 'Every tile is placed and the rail counts fit, so TRANSMIT is armed (bottom right, or Enter). '
+        + 'The desk will stamp both rails and light the zone bar — that feedback is how you close in.',
+    };
+  }
+  if (placed > 0) {
+    return {
+      title: 'STEP 2 OF 3 — KEEP SORTING',
+      body: `${placed} of ${total} tiles placed. Tiles you are unsure of can wait on the tape; `
+        + 'start from letters that can only belong to one word. TRANSMIT arms only when every '
+        + 'tile rides a rail and the counts fit.',
+    };
+  }
+  return {
+    title: 'STEP 1 OF 3 — MEET THE TAPE',
+    body: `Two words — ${w.def.lenA} and ${w.def.lenB} letters — were riffle-shuffled onto this one tape, `
+      + 'each keeping its own left-to-right order. Click a tile\'s TOP edge to lift it to the Ink rail, '
+      + 'its BOTTOM edge for the Vermilion rail (arrow keys work too). Sort every tile, then TRANSMIT.',
+  };
+}
+
+function coachHtml(view) {
+  const step = coachStep(view.game);
+  return `<section class="coach card" aria-label="Desk Coach">
+    <span class="coach-tag">DESK COACH</span>
+    <div><b>${step.title}</b><p>${step.body}</p></div>
+  </section>`;
 }
 
 // ---------------- Play screen ----------------
@@ -194,17 +264,21 @@ export function renderPlay(view) {
       <b>${result.solved ? `✓ WIRE ${w.def.number} CLEARED — ${result.playedA} / ${result.playedB}` : `✕ WIRE ${w.def.number} MISSED — ANSWER: ${w.def.wordA} / ${w.def.wordB}`}</b>
       ${result.altWire ? '<span class="stamp gold">★ ALT-WIRE BONUS +75 — your split beat the pressroom!</span>' : ''}
       <span class="breakdown">${result.lines.map(([k, v]) => `${k} <b class="num">+${v}</b>`).join(' · ')}</span>
-      <button class="cta small" data-action="next">${game.wireIndex + 1 >= game.edition.wires.length ? 'SEE PROOF SHEET ↵' : 'NEXT WIRE →'}</button>
+      <button class="cta small" data-action="next">${view.practice ? 'FINISH TRAINING →' : game.wireIndex + 1 >= game.edition.wires.length ? 'SEE PROOF SHEET ↵' : 'NEXT WIRE →'}</button>
     </div>` : '';
   const hintTray = view.hintOpen ? `<div class="hints">${HINTS.map((h) => `
       <button class="hint card" data-action="hint" data-hint="${h.id}" ${game.ink < h.cost ? 'disabled' : ''}>
       <b>${h.name} — ${h.cost}◆</b><span>${h.blurb}</span></button>`).join('')}</div>` : '';
+  const comboPill = !resolved && game.combo >= 1
+    ? `<span class="pill combo" title="Back-to-back clears pay a combo bonus">COMBO ×${game.combo + 1} — NEXT CLEAR +${game.combo * 25}</span>` : '';
   return `${masthead(view)}
   <main class="play">
+    ${view.practice ? coachHtml(view) : ''}
     <div class="wirestrip">
       <span class="stepper">${stepperHtml(game)}</span>
-      <b>WIRE ${w.def.number} OF 5</b>
+      <b>WIRE ${w.def.number} OF ${game.edition.wires.length}</b>
       ${w.def.blind ? '<span class="stamp err">BLIND WIRE — NO CLUE</span>' : `<span class="pill">DESK BEAT: ${w.def.beat.toUpperCase()}</span>`}
+      ${comboPill}
       <span class="targets">RAILS TAKE <b class="num">${w.def.lenA} + ${w.def.lenB}</b> LETTERS${w.def.hasStatic ? ' + 1 STATIC ✕' : ''}</span>
       <span class="lamps">SIGNALS ${lampsHtml(w.lampsUsed)}</span>
       <span class="timer num">⏱ ${String(Math.floor(w.elapsed / 60)).padStart(2, '0')}:${String(w.elapsed % 60).padStart(2, '0')} / PAR ${w.def.parSeconds}s</span>
@@ -249,6 +323,7 @@ export function renderProof(view) {
     <p class="sub">EDITION #${view.editionNo} · ${view.dateLabel} · TOTAL <b class="num">${game.score}</b> PTS · INK LEFT ◆ ${game.ink}</p>
     <table class="prooftable"><thead><tr><th>Wire</th><th>Unbraided pair</th><th>Desk Beat</th><th>Transmits</th><th>Points</th></tr></thead>
     <tbody>${rows}</tbody></table>
+    ${proofSummaryHtml(game)}
     <div class="xpbar card"><b>PRESS LEAGUE — ${league.current.name.toUpperCase()}</b>
       <div class="bar"><div class="fill" style="width:${Math.round(league.progress * 100)}%"></div></div>
       <span class="num">${view.profile.xp} XP</span>${league.next ? ` · next tier ${league.next.name} at <span class="num">${league.next.xp}</span> XP` : ' · highest tier reached'}</div>
@@ -257,6 +332,50 @@ export function renderProof(view) {
       <button class="cta small" data-action="play">PLAY AGAIN</button>
       <button class="cta small ghost" data-action="copy">COPY SLIP</button>
       <button class="cta small ghost" data-action="stats">VIEW CREDENTIALS</button>
+      <button class="cta small ghost" data-action="front">FRONT PAGE</button>
+    </div>
+  </main>`;
+}
+
+/** Edition summary strip: the whole Dispatch at a glance, all derived
+ *  from the recorded wire results — no new state, no new numbers. */
+function proofSummaryHtml(game) {
+  const rs = game.results;
+  const transmits = rs.reduce((n, r) => n + r.transmitsUsed, 0);
+  const alts = rs.filter((r) => r.altWire).length;
+  const solved = rs.filter((r) => r.solved);
+  const fastest = solved.length ? Math.min(...solved.map((r) => r.elapsed)) : null;
+  const totalTime = rs.reduce((n, r) => n + r.elapsed, 0);
+  const fmt = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  const cells = [
+    ['Transmits spent', `${transmits} / ${rs.length * LAMPS_PER_WIRE}`],
+    ['Alt-Wires found', alts],
+    ['Fastest clear', fastest === null ? '—' : fmt(fastest)],
+    ['Total desk time', fmt(totalTime)],
+  ].map(([k, v]) => `<div class="sumcell"><span>${k}</span><b class="num">${v}</b></div>`).join('');
+  return `<div class="sumstrip card">${cells}</div>`;
+}
+
+// ---------------- Training Wire debrief ----------------
+
+export function renderPracticeDone(view) {
+  const game = view.game;
+  const r = game.results[0];
+  const solved = Boolean(r?.solved);
+  return `${masthead(view)}
+  <main class="proof">
+    <h1 class="headline">${solved ? 'TRAINING FILED — YOU ARE READY' : 'TRAINING COMPLETE'}</h1>
+    <p class="sub">THE TRAINING WIRE · UNSCORED · NOTHING WAS WRITTEN TO YOUR PRESS PROFILE</p>
+    <div class="sumstrip trio card">
+      <div class="sumcell"><span>The pair</span><b>${game.edition.wires[0].wordA} / ${game.edition.wires[0].wordB}</b></div>
+      <div class="sumcell"><span>Verdict</span><b>${solved ? `✓ CLEARED IN ${r.transmitsUsed}/4 TRANSMITS` : '✕ MISSED — ANSWER ABOVE'}</b></div>
+      <div class="sumcell"><span>Practice points</span><b class="num">${game.score}</b></div>
+    </div>
+    <p class="tagline">The Daily Dispatch is the same craft at full length: 5 wires, lamps,
+    Ink hints, streaks and a league ladder. Your first edition is waiting.</p>
+    <div class="ctas">
+      <button class="cta small" data-action="play">▶ PLAY DAILY DISPATCH</button>
+      <button class="cta small ghost" data-action="practice">RE-RUN TRAINING WIRE</button>
       <button class="cta small ghost" data-action="front">FRONT PAGE</button>
     </div>
   </main>`;

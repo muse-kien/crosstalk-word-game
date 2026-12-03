@@ -15,6 +15,8 @@ import { buildDailyEdition, buildEdition, evaluateSplit, interleave, railWord } 
 import { scoreWire } from '../game/src/scoring.js';
 import { createGame, setTile, transmit, advance, useHint } from '../game/src/game.js';
 import { isWord } from '../game/src/wordbank.js';
+import { coachStep } from '../game/src/render.js';
+import { stageProof } from '../game/src/shots.js';
 
 // 1. Same seed -> same stream, same edition, same daily date -> same wires.
 {
@@ -135,6 +137,34 @@ import { isWord } from '../game/src/wordbank.js';
     assert.equal(w.assignment[i], tiles[i].rail, `pin ${i} contradicts the locked orientation`);
   }
   console.log('ok 7 - hints honor the orientation locked by the first rivet');
+}
+
+// 8. v3 feature invariants: the scored proofs are pinned to their exact
+// values (any scoring drift fails here, loudly), and the Training Wire +
+// Desk Coach are deterministic functions of the seeded state.
+{
+  const g18 = createGame(buildEdition(18));
+  let guard = 0;
+  while (!g18.finished && guard < 10) {
+    guard += 1;
+    g18.wire.def.tiles.forEach((t, i) => setTile(g18, i, t.rail));
+    transmit(g18);
+    if (!advance(g18)) break;
+  }
+  assert.equal(g18.score, 3050, 'seed-18 full-edition score must stay 3050');
+  assert.equal(stageProof(3).game.score, 3025, 'seed-3 proof score must stay 3025');
+
+  const wire = buildEdition(1968).wires[0];
+  assert.deepEqual(buildEdition(1968).wires[0], wire);
+  assert.equal(wire.wordA, 'PINE');
+  assert.equal(wire.wordB, 'BARK');
+  const pg = createGame({ seed: 1968, wires: [wire] });
+  assert.match(coachStep(pg).title, /STEP 1/);
+  wire.tiles.forEach((t, i) => setTile(pg, i, t.rail));
+  assert.match(coachStep(pg).title, /STEP 3/);
+  assert.equal(transmit(pg).solved, true);
+  assert.match(coachStep(pg).title, /CLEARED/);
+  console.log('ok 8 - scored proofs pinned (3050 / 3025); Training Wire coach steps are deterministic');
 }
 
 console.log('ALL TESTS PASSED');

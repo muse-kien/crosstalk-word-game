@@ -7,12 +7,12 @@
 // scenes instead take an explicit numeric seed, so a scene is bit-for-bit
 // repeatable: no unseeded randomness, no wall-clock anywhere in game logic.
 
-import { buildDailyEdition } from './puzzle.js';
+import { buildDailyEdition, buildEdition } from './puzzle.js';
 import {
   HINTS, advance, clearUnlocked, createGame, currentWire, cycleTile, loadProfile,
   moveCursor, recordEdition, saveProfile, setTile, swapRails, transmit, undo, useHint,
 } from './game.js';
-import { renderFront, renderPlay, renderProof, renderStats } from './render.js';
+import { renderFront, renderPlay, renderPracticeDone, renderProof, renderStats } from './render.js';
 import { stageShot } from './shots.js';
 
 const root = document.getElementById('app');
@@ -30,7 +30,13 @@ const view = {
   todayISO: '',
   hintOpen: false,
   soundOn: true,
+  practice: false,
 };
+
+// The Training Wire: wire 1 of one fixed seeded edition (PINE / BARK),
+// played under the Desk Coach. It is a teaching tape, not a Dispatch —
+// it is never recorded into the press profile.
+const PRACTICE_SEED = 1968;
 
 let totalElapsed = 0;
 let dateString = '';
@@ -55,7 +61,19 @@ function newDailyGame() {
   view.dateLabel = dateString;
   view.todayISO = dateString;
   view.game = createGame(buildDailyEdition(dateString));
+  view.practice = false;
   totalElapsed = 0;
+}
+
+function startPractice() {
+  const wire = buildEdition(PRACTICE_SEED).wires[0];
+  view.game = createGame({ seed: PRACTICE_SEED, wires: [wire] });
+  view.practice = true;
+  view.dateLabel = 'TRAINING DESK · UNSCORED';
+  view.screen = 'play';
+  view.hintOpen = false;
+  totalElapsed = 0;
+  draw();
 }
 
 /** Load one date's seeded Dispatch from the Archive and play it. */
@@ -64,6 +82,7 @@ function replayDate(iso) {
   view.editionNo = editionNumber(iso);
   view.dateLabel = iso;
   view.game = createGame(buildDailyEdition(iso));
+  view.practice = false;
   totalElapsed = 0;
   view.screen = 'play';
   view.hintOpen = false;
@@ -88,7 +107,7 @@ function tick(freq = 660, ms = 40, gain = 0.05) {
 }
 
 function draw() {
-  const renderers = { front: renderFront, play: renderPlay, proof: renderProof, stats: renderStats };
+  const renderers = { front: renderFront, play: renderPlay, proof: renderProof, stats: renderStats, 'practice-done': renderPracticeDone };
   root.innerHTML = renderers[view.screen](view);
   const w = view.game ? currentWire(view.game) : null;
   if (status) {
@@ -99,7 +118,8 @@ function draw() {
 }
 
 function startPlay() {
-  if (!view.game || view.game.finished) newDailyGame();
+  if (view.practice || !view.game || view.game.finished) newDailyGame();
+  view.practice = false;
   view.screen = 'play';
   view.hintOpen = false;
   draw();
@@ -114,6 +134,12 @@ function afterTransmit() {
 }
 
 function nextWire() {
+  if (view.practice) {
+    // Training ends at the debrief — the edition is never recorded.
+    view.screen = 'practice-done';
+    draw();
+    return;
+  }
   if (advance(view.game)) {
     view.hintOpen = false;
     draw();
@@ -130,6 +156,7 @@ const actions = {
   front: () => { view.screen = 'front'; draw(); },
   stats: () => { view.screen = 'stats'; draw(); },
   play: startPlay,
+  practice: startPractice,
   sound: () => { view.soundOn = !view.soundOn; draw(); },
   tile: (el, ev) => {
     const i = Number(el.dataset.index);
@@ -177,7 +204,7 @@ document.addEventListener('keydown', (ev) => {
   // Browser shortcuts (reload, save, view-source…) are never game input.
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
   if (view.screen !== 'play') {
-    if (ev.key === 'Enter' && !ev.repeat && view.screen === 'front') startPlay();
+    if (ev.key === 'Enter' && !ev.repeat && (view.screen === 'front' || view.screen === 'practice-done')) startPlay();
     return;
   }
   const game = view.game;

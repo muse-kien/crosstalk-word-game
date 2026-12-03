@@ -91,6 +91,11 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--border-
 
 /* Play screen */
 .play { padding: 10px 16px; display: flex; flex-direction: column; gap: 8px; min-height: calc(100vh - 48px); }
+.coach { display: flex; gap: 12px; align-items: flex-start; padding: 10px 14px; border-left: 3px solid var(--accent-brass); background: var(--accent-brass-bg); }
+.coach-tag { font-size: 10px; font-weight: 600; letter-spacing: 0.08em; color: var(--accent-brass); border: 1px solid var(--accent-brass); border-radius: 3px; padding: 3px 6px; white-space: nowrap; margin-top: 1px; }
+.coach b { font-size: 13px; letter-spacing: 0.03em; }
+.coach p { margin: 2px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--text-secondary); }
+.pill.combo { color: var(--accent-brass); background: var(--accent-brass-bg); border-color: var(--accent-brass); font-weight: 600; }
 .wirestrip { display: flex; align-items: center; gap: 14px; font-size: 13px; }
 .stepper .dot { font-size: 14px; color: var(--text-muted); }
 .stepper .dot.done { color: var(--signal-clear); }
@@ -159,6 +164,11 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--border-
 .prooftable { width: 100%; border-collapse: collapse; background: var(--bg-paper); border: 1px solid var(--border-subtle); font-size: 14px; }
 .prooftable th, .prooftable td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--border-subtle); }
 .prooftable th { font-size: 11px; letter-spacing: 0.07em; color: var(--text-secondary); text-transform: uppercase; }
+.sumstrip { margin-top: 12px; padding: 10px 14px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.sumstrip.trio { grid-template-columns: repeat(3, 1fr); }
+.sumcell { display: flex; flex-direction: column; gap: 2px; }
+.sumcell span { font-size: 11px; letter-spacing: 0.05em; color: var(--text-secondary); text-transform: uppercase; }
+.sumcell b { font-size: 17px; }
 .xpbar { margin-top: 12px; padding: 10px 14px; font-size: 13px; display: flex; align-items: center; gap: 12px; }
 .bar { flex: 1; height: 10px; background: var(--bg-desk); border: 1px solid var(--border-subtle); border-radius: 3px; overflow: hidden; display: inline-block; vertical-align: middle; }
 .bar .fill { display: block; height: 100%; background: var(--accent-brass); }
@@ -197,3 +207,16 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--border-
 .badge small { font-size: 10px; color: var(--text-muted); }
 .badge.unlocked { border-color: var(--accent-brass); background: var(--accent-brass-bg); }
 .badge.locked { opacity: 0.75; }
+
+/* Entrance juice: the result banner stamps in, headlines rise once.
+   Pure decoration — state never depends on it, and reduced-motion
+   players get the static page. */
+@keyframes banner-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes rise-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+.banner { animation: banner-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.headline { animation: rise-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.coach { animation: rise-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+@media (prefers-reduced-motion: reduce) {
+  .banner, .headline, .coach { animation: none; }
+  .tile { transition: none; }
+}
