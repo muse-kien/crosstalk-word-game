@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { fnv1a, mulberry32 } from '../game/src/prng.js';
 import { buildDailyEdition, buildEdition, evaluateSplit, interleave, railWord } from '../game/src/puzzle.js';
 import { scoreWire } from '../game/src/scoring.js';
-import { createGame, setTile, transmit, advance } from '../game/src/game.js';
+import { createGame, setTile, transmit, advance, useHint } from '../game/src/game.js';
 import { isWord } from '../game/src/wordbank.js';
 
 // 1. Same seed -> same stream, same edition, same daily date -> same wires.
@@ -87,6 +87,54 @@ import { isWord } from '../game/src/wordbank.js';
   assert.equal(game.results.every((r) => r.solved), true);
   assert.ok(game.score >= 1300, `expected a real score, got ${game.score}`);
   console.log(`ok 5 - full 5-wire edition plays end to end (score ${game.score})`);
+}
+
+// 6. Edition quality invariants over a seed sweep: no word repeats across
+// the five wires, and a solved wire always reports full sync + CLEAR zones
+// (even an Alt-Wire solve, whose split is a perfect separation by definition).
+{
+  for (let seed = 1; seed <= 300; seed += 1) {
+    const edition = buildEdition(seed);
+    const words = edition.wires.flatMap((w) => [w.wordA, w.wordB]);
+    assert.equal(new Set(words).size, 10, `seed ${seed} repeats a word`);
+    for (const wire of edition.wires) {
+      const fb = evaluateSplit(wire, wire.tiles.map((t) => t.rail));
+      assert.equal(fb.solved, true);
+      assert.equal(fb.sync, fb.scored);
+      assert.deepEqual(fb.zones, ['CLEAR', 'CLEAR', 'CLEAR']);
+      assert.equal(fb.staticCorrect, true);
+    }
+  }
+  console.log('ok 6 - 300 seeded editions: no repeated words; solved feedback is full sync, all zones CLEAR');
+}
+
+// 7. Hint orientation lock: once a hint rivets a tile, later hints must
+// honor that orientation even if the player's unpinned tiles outvote it —
+// a second hint riveting the opposite way round would contradict the
+// first and soft-lock the wire.
+{
+  const game = createGame(buildEdition(18));
+  const w = game.wire;
+  const tiles = w.def.tiles;
+  assert.equal(useHint(game, 'pin'), true);
+  const firstPin = tiles.findIndex((t, i) => w.pinned[i] && t.rail !== 'X');
+  assert.ok(firstPin >= 0);
+  assert.equal(w.assignment[firstPin], tiles[firstPin].rail);
+  let flooded = 0;
+  for (let i = 0; i < tiles.length; i += 1) {
+    if (w.pinned[i] || tiles[i].rail === 'X') continue;
+    setTile(game, i, tiles[i].rail === 'A' ? 'B' : 'A');
+    flooded += 1;
+  }
+  assert.ok(flooded >= 3);
+  // Sanity: a majority-derived orientation really would have flipped.
+  assert.equal(evaluateSplit(w.def, w.assignment).swapped, true);
+  assert.equal(useHint(game, 'heads'), true);
+  for (let i = 0; i < tiles.length; i += 1) {
+    if (!w.pinned[i] || tiles[i].rail === 'X') continue;
+    assert.equal(w.assignment[i], tiles[i].rail, `pin ${i} contradicts the locked orientation`);
+  }
+  console.log('ok 7 - hints honor the orientation locked by the first rivet');
 }
 
 console.log('ALL TESTS PASSED');

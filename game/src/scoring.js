@@ -16,7 +16,7 @@ export function scoreWire(wire, result) {
   if (unused > 0) lines.push([`Transmit efficiency (${unused} lamp${unused === 1 ? '' : 's'} left)`, unused * 50]);
   if (result.inkUsed === 0) lines.push(['Clean Press (no Ink spent)', 100]);
   if (result.altWire) lines.push(['ALT-WIRE bonus (your own valid split)', 75]);
-  if (result.elapsedSeconds <= wire.parSeconds) lines.push([`Par Pace (under ${wire.parSeconds}s)`, 50]);
+  if (result.elapsedSeconds <= wire.parSeconds) lines.push([`Par Pace (≤ ${wire.parSeconds}s)`, 50]);
   if (result.comboIndex >= 2) lines.push([`Combo x${result.comboIndex} (wires in a row)`, (result.comboIndex - 1) * 25]);
   return { total: lines.reduce((sum, [, pts]) => sum + pts, 0), lines };
 }
@@ -52,10 +52,10 @@ export const ACHIEVEMENTS = [
   { id: 'blindfolded', name: 'Blindfolded', rule: 'Solve the Blind Wire with zero hints.' },
   { id: 'no-ink', name: 'No Ink Spilled', rule: 'Finish a whole Dispatch using 0 Ink.' },
   { id: 'decoy-dodger', name: 'Decoy Dodger', rule: 'See a VALID DECOY stamp and still solve the wire.' },
-  { id: 'triple-braid', name: 'Triple-Braid', rule: 'Clear a 3-rail Triple-Wire puzzle.' },
+  { id: 'triple-clear', name: 'Triple Clear', rule: 'Clear 3 wires back-to-back in one Dispatch.' },
   { id: 'sprinter', name: 'Deadline Sprinter', rule: 'Sweep a Dispatch in under 3 minutes.' },
   { id: 'weekly', name: 'Weekly Edition', rule: 'Reach a 7-day Daily Streak.' },
-  { id: 'veteran', name: 'Wire Veteran', rule: 'Unbraid 100 wires across all modes.' },
+  { id: 'veteran', name: 'Wire Veteran', rule: 'Unbraid 100 wires across all your Dispatches.' },
 ];
 
 /** Headline verdict for a finished edition, from its cleared-wire count. */

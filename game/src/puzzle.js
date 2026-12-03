@@ -96,11 +96,20 @@ export function buildEdition(seed) {
     { lenA: 6, lenB: 6, clue: false, staticTile: false },
   ];
   const usedPairs = new Set();
+  const usedWords = new Set();
   const wires = plan.map((step, index) => {
-    const pool = shuffled(rng, pairsForPattern(step.lenA, step.lenB))
-      .filter((p) => !usedPairs.has(`${p[1]}|${p[2]}`));
+    // Prefer pairs whose words have not appeared on an earlier wire, so a
+    // Dispatch never repeats a word (ORBIT on Wire 2 and again on Wire 4);
+    // if that filter ever emptied a pool, fall back to pair-level dedup.
+    const fresh = shuffled(rng, pairsForPattern(step.lenA, step.lenB))
+      .filter((p) => !usedPairs.has(`${p[1]}|${p[2]}`) && !usedWords.has(p[1]) && !usedWords.has(p[2]));
+    const pool = fresh.length > 0 ? fresh
+      : shuffled(rng, pairsForPattern(step.lenA, step.lenB))
+        .filter((p) => !usedPairs.has(`${p[1]}|${p[2]}`));
     const chosen = pool[0];
     usedPairs.add(`${chosen[1]}|${chosen[2]}`);
+    usedWords.add(chosen[1]);
+    usedWords.add(chosen[2]);
     const [beatIndex, wordA, wordB] = chosen;
     let tiles = interleave(wordA, wordB, rng, index >= 3 ? 3 : 2);
     if (step.staticTile) tiles = injectStatic(tiles, rng);
@@ -143,7 +152,11 @@ export function railWord(tiles, assignment, rail) {
  * orientation that matches more tiles is used, because swapping the two
  * rails wholesale is always an equivalent split.
  */
-export function evaluateSplit(wire, assignment) {
+// forcedSwapped (optional): once a hint has riveted a tile to a rail, the
+// wire's orientation is physically locked — pinned tiles cannot move —
+// so feedback and later hints must judge against that orientation rather
+// than re-deriving it from the majority of placed tiles.
+export function evaluateSplit(wire, assignment, forcedSwapped) {
   const tiles = wire.tiles;
   const wordA = railWord(tiles, assignment, 'A');
   const wordB = railWord(tiles, assignment, 'B');
@@ -160,17 +173,22 @@ export function evaluateSplit(wire, assignment) {
     if (assignment[i] === tiles[i].rail) syncIdentity += 1;
     else if (assignment[i] === 'A' || assignment[i] === 'B') syncSwapped += 1;
   }
-  const swapped = syncSwapped > syncIdentity;
-  const sync = Math.max(syncIdentity, syncSwapped);
+  const swapped = forcedSwapped !== undefined ? forcedSwapped : syncSwapped > syncIdentity;
+  let sync = swapped ? syncSwapped : syncIdentity;
 
   // Zones: the tape in three segments; per segment count tiles that sit on
-  // the wrong rail (under the better orientation). Static tiles are ignored.
-  const zones = [];
+  // the wrong rail (under the better orientation). The static tile counts
+  // as wrong in its segment until it actually sits in the Static Clip, so
+  // a segment holding the rogue letter on a rail never reports CLEAR.
+  let zones = [];
   const segSize = Math.ceil(tiles.length / 3);
   for (let s = 0; s < 3; s += 1) {
     let wrong = 0;
     for (let i = s * segSize; i < Math.min(tiles.length, (s + 1) * segSize); i += 1) {
-      if (tiles[i].rail === 'X') continue;
+      if (tiles[i].rail === 'X') {
+        if (assignment[i] !== 'X') wrong += 1;
+        continue;
+      }
       const expected = swapped ? (tiles[i].rail === 'A' ? 'B' : 'A') : tiles[i].rail;
       if (assignment[i] !== expected) wrong += 1;
     }
@@ -179,12 +197,58 @@ export function evaluateSplit(wire, assignment) {
 
   const canonicalPair = [wire.wordA, wire.wordB].sort().join('|');
   const playedPair = [wordA, wordB].sort().join('|');
-  const solved = validA && validB;
+  // A solve must be a COMPLETE split: every tile placed, the rail lengths
+  // fitting the wire (either way round), and exactly one tile in the
+  // Static Clip on a static wire. (TRANSMIT already gates on this via
+  // canTransmit; the check lives here too so the verdict is honest for
+  // any caller.)
+  let countA = 0;
+  let countB = 0;
+  let countX = 0;
+  let unplaced = 0;
+  for (const a of assignment) {
+    if (a === 'A') countA += 1;
+    else if (a === 'B') countB += 1;
+    else if (a === 'X') countX += 1;
+    else unplaced += 1;
+  }
+  const countsFit = (countA === wire.lenA && countB === wire.lenB)
+    || (countA === wire.lenB && countB === wire.lenA);
+  const solved = validA && validB && unplaced === 0 && countsFit
+    && (!wire.hasStatic || countX === 1);
   const altWire = solved && playedPair !== canonicalPair;
 
-  const stampFor = (valid, otherValid) => {
+  // The static letter counts as correctly ejected when the canonical
+  // static tile itself is in the Clip — or when the tile in the Clip is
+  // its identical twin letter and the rails still spell the canonical
+  // pair, an outcome no player (or observer) can tell apart.
+  let staticCorrect = !wire.hasStatic
+    || tiles.every((t, i) => t.rail !== 'X' || assignment[i] === 'X');
+  if (!staticCorrect && solved && !altWire) {
+    const xi = tiles.findIndex((t) => t.rail === 'X');
+    const ei = assignment.findIndex((a) => a === 'X');
+    if (ei >= 0 && tiles[ei].ch === tiles[xi].ch) staticCorrect = true;
+  }
+
+  // On a solve the player's split IS a perfect separation of the tape, so
+  // the feedback says so: full sync, every zone CLEAR — never a red
+  // "2+ SWAPS" stamped on a wire the player just cleared.
+  if (solved) {
+    sync = scored;
+    zones = ['CLEAR', 'CLEAR', 'CLEAR'];
+  }
+
+  // A rail whose tiles are exactly the canonical ones (under the better
+  // orientation) has stolen nothing from the other rail: on a static
+  // wire, where the rogue letter alone can garble the far rail, such a
+  // rail reads LOCKED, not VALID DECOY.
+  const railIsExact = (rail) => tiles.every((t, i) => assignment[i] !== rail
+    || (swapped ? (t.rail === 'A' ? 'B' : 'A') : t.rail) === rail);
+  const stampFor = (valid, otherValid, rail) => {
     if (!valid) return 'GARBLED';
-    return otherValid ? 'LOCKED' : 'VALID DECOY';
+    if (otherValid) return 'LOCKED';
+    if (wire.hasStatic && railIsExact(rail)) return 'LOCKED';
+    return 'VALID DECOY';
   };
 
   return {
@@ -192,13 +256,13 @@ export function evaluateSplit(wire, assignment) {
     wordB,
     validA,
     validB,
-    stampA: stampFor(validA, validB),
-    stampB: stampFor(validB, validA),
+    stampA: stampFor(validA, validB, 'A'),
+    stampB: stampFor(validB, validA, 'B'),
     zones,
     sync,
     scored,
-    staticCorrect: !wire.hasStatic
-      || tiles.every((t, i) => t.rail !== 'X' || assignment[i] === 'X'),
+    swapped,
+    staticCorrect,
     solved,
     altWire,
   };

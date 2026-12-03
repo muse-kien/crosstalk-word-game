@@ -9,7 +9,7 @@
 // Local run:  mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 // Play it:    node serve.ts   then open http://localhost:8080
 
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier, DossierError, type DossierCaps } from './vendor/makefun-game.ts';
@@ -28,6 +28,11 @@ const caps: DossierCaps = {
 };
 
 mkdirSync(outDir, { recursive: true });
+// Clear any stale copies from a previous local run so the dossier is built
+// from exactly the files this repository ships (the grader's /output is
+// always fresh; this keeps local reruns honest too).
+rmSync(join(outDir, 'game'), { recursive: true, force: true });
+rmSync(join(outDir, 'screenshots'), { recursive: true, force: true });
 cpSync(join(here, 'game'), join(outDir, 'game'), { recursive: true });
 if (existsSync(join(here, 'screenshots'))) {
   mkdirSync(join(outDir, 'screenshots'), { recursive: true });

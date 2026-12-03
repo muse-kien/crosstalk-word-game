@@ -65,7 +65,7 @@ export function renderFront(view) {
       <p class="tagline">The night-shift wire editor game. Two dispatches collided on one
       teletype tape — <b>unbraid them</b>.</p>
       <div class="demo card">
-        <div class="demo-label">THE TWIST IN 3 SECONDS — TAPE: W R I A N I D N</div>
+        <div class="demo-label">THE TWIST IN 3 SECONDS — TAPE: <span class="demo-tape"><span class="ink-a">W</span> <span class="ink-b">R</span> <span class="ink-a">I</span> <span class="ink-b">A</span> <span class="ink-a">N</span> <span class="ink-b">I</span> <span class="ink-a">D</span> <span class="ink-b">N</span></span></div>
         <div class="demo-rails">
           <div class="demo-rail a">INK RAIL → <b>W I N D</b></div>
           <div class="demo-rail b">VERMILION RAIL → <b>R A I N</b></div>
@@ -75,9 +75,9 @@ export function renderFront(view) {
       </div>
       <button class="cta" data-action="play">▶ PLAY DAILY DISPATCH — 5 WIRES</button>
       <div class="modes">
-        <div class="mode card"><b>PRACTICE DESK</b><span>Any of the 15 Desk Beats, 4 difficulty tiers.</span></div>
-        <div class="mode card"><b>ENDLESS WIRE</b><span>Survival run: 3 desk lives, wires keep escalating.</span></div>
-        <div class="mode card"><b>TRIPLE-WIRE</b><span>Master mode: 4+4+4 across 3 rails (Navy · Vermilion · Pine).</span></div>
+        <div class="mode card"><b>THE DAILY DISPATCH — 5 WIRES</b><span>4+4 → 5+5 → 5+6 → 5+5 + 1 static letter → 6+6 blind. One seeded edition a day; past editions wait in the Archive.</span></div>
+        <div class="mode card"><b>THE INK DESK</b><span>3 hint tools — Pin Anchor · Rail Heads · Clear Line — paid in ◆ Ink, earned back on First-Strike solves.</span></div>
+        <div class="mode card"><b>PRESS LEAGUE &amp; ARCHIVE</b><span>6 league tiers, daily streaks with Press Pass shields, 12 ink-stamp achievements, a 14-day replayable archive.</span></div>
       </div>
       <p class="front-meta">LEAGUE: <b>${league.current.name}</b> · <span class="num">${p.xp}</span> XP
       ${league.next ? `· next: ${league.next.name} at <span class="num">${league.next.xp}</span> XP` : '· top tier'}
@@ -94,7 +94,7 @@ export function renderFront(view) {
       <ul>
         <li>A Daily Dispatch is <b>5 wires</b>: 4+4 → 5+5 → 5+6 → 5+5 + 1 static letter → 6+6 blind.</li>
         <li>You have <b>4 Transmits</b> (Signal Lamps) per wire. TRANSMIT arms only when every tile is placed and the rail counts fit.</li>
-        <li>Wire 4 hides one <b>rogue static letter</b>: eject it into the <b>✕ Static Clip</b> or the wire cannot clear.</li>
+        <li>Wire 4 hides one <b>rogue static letter</b>: exactly one tile must sit in the <b>✕ Static Clip</b> or the wire cannot clear — eject the rogue one if you can spot it.</li>
         <li><b>Rule of Player Cleverness:</b> ANY valid pair of English words that fits the tape wins — a non-canonical split earns the <b>ALT-WIRE BONUS +75</b>.</li>
         <li>After each Transmit, read the feedback: rail stamps, the 3-zone signal bar and the sync gauge (below).</li>
       </ul>
@@ -110,42 +110,64 @@ export function renderFront(view) {
         <span><kbd>X</kbd> eject to Static Clip</span><span><kbd>Enter</kbd> TRANSMIT</span>
         <span><kbd>Tab</kbd> swap rails</span><span><kbd>U</kbd> undo</span>
         <span><kbd>R</kbd> clear unlocked</span><span><kbd>H</kbd> hint tray</span>
-        <span>Mouse: click a tile to cycle it; click its top/bottom half to send it to that rail.</span>
+        <span>Mouse: click a tile's top edge for the Ink rail, bottom edge for Vermilion, middle to cycle it; click the same edge again to return it to the tape.</span>
       </div>
       <h3>SCORING &amp; INK</h3>
       <p>Base 150–400 per wire · <b>+50</b> per unused lamp · <b>+100</b> Clean Press (no Ink) ·
       <b>+75</b> Alt-Wire · <b>+50</b> Par Pace · combo +25/+50/+75/+100 for back-to-back clears.
-      You carry <b>◆ Ink Credits</b> (start 3, +1 for a First-Strike solve): Pin Anchor 1◆ ·
-      Rail Heads 1◆ · Clear Line 2◆.</p>
+      You carry <b>◆ Ink Credits</b> (start 3, +1 for a First-Strike solve, max 5◆): Pin Anchor 1◆ ·
+      Rail Heads 1◆ · Clear Line 2◆. Undoing a hint refunds its Ink.</p>
     </aside>
   </main>`;
 }
 
 // ---------------- Play screen ----------------
 
-function railPreview(w, rail, label, stamp) {
+function railPreview(w, rail, label, stamp, fb) {
   const word = railWord(w.def.tiles, w.assignment, rail);
-  const target = rail === 'A' ? w.def.lenA : w.def.lenB;
+  // The rails are interchangeable, so on an asymmetric wire the longer
+  // word may ride either rail. Targets are decided from BOTH rails
+  // together: if either rail already holds more letters than its
+  // canonical length, the pair is riding swapped and both targets swap —
+  // otherwise a 5-letter word on the 6-rail would still claim "/6" and
+  // draw a phantom empty slot.
+  const wordA = railWord(w.def.tiles, w.assignment, 'A');
+  const wordB = railWord(w.def.tiles, w.assignment, 'B');
+  const ridingSwapped = wordA.length > w.def.lenA || wordB.length > w.def.lenB;
+  const target = rail === 'A'
+    ? (ridingSwapped ? w.def.lenB : w.def.lenA)
+    : (ridingSwapped ? w.def.lenA : w.def.lenB);
   const boxes = [];
   const shown = Math.max(target, word.length);
   for (let i = 0; i < shown; i += 1) {
     boxes.push(`<span class="slot ${i < word.length ? 'filled' : ''}">${i < word.length ? word[i] : '_'}</span>`);
   }
   const s = stamp ? STAMP[stamp] : null;
+  // A stamp describes the word the last TRANSMIT read, not the letters
+  // being rebuilt now: once the rail's letters differ from that word, the
+  // stamp is marked as the last transmit's verdict instead of posing as a
+  // judgement on the partial word.
+  const fbWord = fb ? (rail === 'A' ? fb.wordA : fb.wordB) : null;
+  const stale = Boolean(fb && word !== fbWord);
   return `<div class="rail rail-${rail.toLowerCase()}">
     <span class="rail-label">TRACK ${rail} — ${label}</span>
     <span class="slots">${boxes.join('')}</span>
     <span class="rail-count num">${word.length}/${target}</span>
-    ${s ? `<span class="stamp ${s.cls}">${s.sym} ${s.label}</span>` : '<span class="stamp ghost">AWAITING TRANSMIT</span>'}
+    ${s ? `<span class="stamp ${s.cls}${stale ? ' stale' : ''}">${stale ? `LAST #${w.lampsUsed}: ` : ''}${s.sym} ${s.label}</span>` : '<span class="stamp ghost">AWAITING TRANSMIT</span>'}
   </div>`;
 }
 
 function tapeHtml(w) {
+  // Dashed separators mark the same three segments the feedback bar
+  // reports as SEG 1 / SEG 2 / SEG 3, so a player can see which segment a
+  // zone verdict is talking about.
+  const segSize = Math.ceil(w.def.tiles.length / 3);
   const tiles = w.def.tiles.map((t, i) => {
     const a = w.assignment[i];
     const cls = a === 'A' ? 'up' : a === 'B' ? 'down' : a === 'X' ? 'ejected' : 'flat';
     const ghost = a === 'A' ? '▲' : a === 'B' ? '▼' : a === 'X' ? '✕' : '·';
-    return `<button class="tile ${cls} ${i === w.cursor ? 'cursor' : ''} ${w.pinned[i] ? 'pinned' : ''}"
+    const sep = i > 0 && i % segSize === 0 ? '<span class="seg-sep" aria-hidden="true"></span>' : '';
+    return `${sep}<button class="tile ${cls} ${i === w.cursor ? 'cursor' : ''} ${w.pinned[i] ? 'pinned' : ''}"
       data-action="tile" data-index="${i}" aria-label="tile ${t.ch} position ${i + 1}">
       <span class="ghost">${ghost}</span><span class="ch">${t.ch}</span>${w.pinned[i] ? '<span class="rivet">◆</span>' : ''}
     </button>`;
@@ -169,7 +191,7 @@ export function renderPlay(view) {
   const resolved = w.status !== 'playing';
   const result = game.results[game.results.length - 1];
   const banner = resolved && result ? `<div class="banner ${result.solved ? 'win' : 'lose'}">
-      <b>${result.solved ? `✓ WIRE ${w.def.number} CLEARED — ${w.def.wordA} / ${w.def.wordB}` : `✕ WIRE ${w.def.number} MISSED — ANSWER: ${w.def.wordA} / ${w.def.wordB}`}</b>
+      <b>${result.solved ? `✓ WIRE ${w.def.number} CLEARED — ${result.playedA} / ${result.playedB}` : `✕ WIRE ${w.def.number} MISSED — ANSWER: ${w.def.wordA} / ${w.def.wordB}`}</b>
       ${result.altWire ? '<span class="stamp gold">★ ALT-WIRE BONUS +75 — your split beat the pressroom!</span>' : ''}
       <span class="breakdown">${result.lines.map(([k, v]) => `${k} <b class="num">+${v}</b>`).join(' · ')}</span>
       <button class="cta small" data-action="next">${game.wireIndex + 1 >= game.edition.wires.length ? 'SEE PROOF SHEET ↵' : 'NEXT WIRE →'}</button>
@@ -188,12 +210,12 @@ export function renderPlay(view) {
       <span class="timer num">⏱ ${String(Math.floor(w.elapsed / 60)).padStart(2, '0')}:${String(w.elapsed % 60).padStart(2, '0')} / PAR ${w.def.parSeconds}s</span>
     </div>
     <section class="stage card">
-      ${railPreview(w, 'A', 'INK', fb?.stampA)}
+      ${railPreview(w, 'A', 'INK', fb?.stampA, fb)}
       ${tapeHtml(w)}
-      ${railPreview(w, 'B', 'VERMILION', fb?.stampB)}
-      ${w.def.hasStatic ? `<div class="clip">✕ STATIC CLIP: ${counts.x}/1 EJECTED — the rogue letter rides here, not on a rail.</div>` : ''}
-      <div class="feedback"><span class="zones">${zones}</span>
-        <span class="sync">SYNC [<span class="pips">${syncPips}</span>] <b class="num">${fb ? `${fb.sync} / ${fb.scored}` : '—'}</b> IN SYNC</span></div>
+      ${railPreview(w, 'B', 'VERMILION', fb?.stampB, fb)}
+      ${w.def.hasStatic ? `<div class="clip" data-action="eject" title="Click to eject the cursor tile">✕ STATIC CLIP: ${counts.x}/1 EJECTED — the rogue letter rides here, not on a rail. (Click to eject the cursor tile.)</div>` : ''}
+      <div class="feedback"><span class="zones">${fb ? `<span class="zone label">TRANSMIT #${w.lampsUsed} →</span>` : ''}${zones}</span>
+        <span class="sync">${fb ? 'LAST SYNC' : 'SYNC'} [<span class="pips">${syncPips}</span>] <b class="num">${fb ? `${fb.sync} / ${fb.scored}` : '—'}</b> IN SYNC</span></div>
     </section>
     ${banner}
     <div class="dock">
@@ -205,7 +227,7 @@ export function renderPlay(view) {
     </div>
     ${hintTray}
     <section class="log card"><h3>TRANSMISSION LOG — WIRE ${w.def.number}</h3>${log}</section>
-    <p class="rulesline">RULES: split the tape onto 2 rails — letter order never changes · ↑ Ink · ↓ Vermilion · X ejects static · Enter = TRANSMIT · any two real words win (+75 if not the intended pair).</p>
+    <p class="rulesline">RULES: split the tape onto 2 rails — letter order never changes · ↑ Ink · ↓ Vermilion · X ejects static · Enter = TRANSMIT · mouse: click a tile's top/bottom edge for a rail, middle to cycle · any two real words win (+75 if not the intended pair).</p>
   </main>`;
 }
 
@@ -216,11 +238,11 @@ export function renderProof(view) {
   const cleared = clearedCount(game);
   const league = leagueFor(view.profile.xp);
   const rows = game.results.map((r, i) => `<tr>
-      <td class="num">W${i + 1}</td><td><b>${r.wire.wordA}</b> / <b>${r.wire.wordB}</b>${r.altWire ? ' <span class="stamp gold">★ ALT-WIRE +75</span>' : ''}</td>
+      <td class="num">W${i + 1}</td><td><b>${r.solved ? r.playedA : r.wire.wordA}</b> / <b>${r.solved ? r.playedB : r.wire.wordB}</b>${r.altWire ? ' <span class="stamp gold">★ ALT-WIRE +75</span>' : ''}${r.altWire ? ` <small>(press pair: ${r.wire.wordA} / ${r.wire.wordB})</small>` : ''}</td>
       <td>${r.wire.blind ? 'Blind' : r.wire.beat}</td>
       <td class="num">${r.solved ? `${r.transmitsUsed}/4 transmits` : 'missed'}</td>
       <td class="num"><b>${r.points}</b> pts</td></tr>`).join('');
-  const slip = `CROSSTALK #${view.editionNo} · ${cleared}/5 · ${game.score} pts · Streak 🔥${view.profile.streak}\n${game.results.map((r, i) => `W${i + 1} ${'●'.repeat(r.solved ? r.transmitsUsed : 4)}${'○'.repeat(r.solved ? 4 - r.transmitsUsed : 0)}${r.altWire ? ' ★' : ''}`).join('  ')}`;
+  const slip = `CROSSTALK #${view.editionNo} · ${cleared}/5 · ${game.score} pts · Streak 🔥${view.profile.streak}\n${game.results.map((r, i) => `W${i + 1} ${r.solved ? '●'.repeat(4 - r.transmitsUsed) + '○'.repeat(r.transmitsUsed) : '✕✕✕✕'}${r.altWire ? ' ★' : ''}`).join('  ')}`;
   return `${masthead(view)}
   <main class="proof">
     <h1 class="headline">${editionHeadline(cleared)}</h1>
@@ -233,6 +255,7 @@ export function renderProof(view) {
     <div class="slip card"><h3>SHAREABLE TELETYPE SLIP</h3><pre>${slip}</pre></div>
     <div class="ctas">
       <button class="cta small" data-action="play">PLAY AGAIN</button>
+      <button class="cta small ghost" data-action="copy">COPY SLIP</button>
       <button class="cta small ghost" data-action="stats">VIEW CREDENTIALS</button>
       <button class="cta small ghost" data-action="front">FRONT PAGE</button>
     </div>
@@ -253,11 +276,22 @@ export function renderStats(view) {
   const maxDist = Math.max(1, ...p.transmitDist);
   const distLabels = ['1 transmit', '2 transmits', '3 transmits', '4 transmits', 'Missed'];
   const dist = p.transmitDist.map((n, i) => `<div class="distrow"><span>${distLabels[i]}</span><span class="bar sm"><span class="fill" style="width:${Math.round((n / maxDist) * 100)}%"></span></span><b class="num">${n}</b></div>`).join('');
-  const archiveDays = Object.keys(p.archive).sort().slice(-14);
+  // The archive shows the last 14 calendar days ending today; every day —
+  // filed or not — is a button that loads that date's seeded Dispatch.
+  const anchor = view.todayISO || Object.keys(p.archive).sort().pop() || null;
+  const archiveDays = [];
+  if (anchor) {
+    const [ay, am, ad] = anchor.split('-').map(Number);
+    for (let back = 13; back >= 0; back -= 1) {
+      const dt = new Date(Date.UTC(ay, am - 1, ad) - back * 86400000);
+      const iso = `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+      archiveDays.push(iso);
+    }
+  }
   const archive = archiveDays.length ? archiveDays.map((d) => {
     const c = p.archive[d];
-    const cls = c === 5 ? 'gold' : c >= 3 ? 'ok' : 'low';
-    return `<span class="day ${cls}" title="${d}">${d.slice(5)}<b class="num">${c}/5</b></span>`;
+    const cls = c === undefined ? 'unfiled' : c === 5 ? 'gold' : c >= 3 ? 'ok' : 'low';
+    return `<button class="day ${cls}" data-action="replay" data-date="${d}" title="Play the ${d} Dispatch">${d.slice(5)}<b class="num">${c === undefined ? '—' : `${c}/5`}</b></button>`;
   }).join('') : '<span class="day">No editions filed yet — play today\'s Dispatch.</span>';
   const wall = ACHIEVEMENTS.map((a) => {
     const got = p.achievements[a.id];
@@ -272,7 +306,7 @@ export function renderStats(view) {
       <div class="bar"><div class="fill" style="width:${Math.round(league.progress * 100)}%"></div></div></section>
     <div class="twocol">
       <section class="card block"><h3>TRANSMIT DISTRIBUTION</h3>${dist}</section>
-      <section class="card block"><h3>14-DAY EDITION ARCHIVE (CLICK A DAY IN THE FULL GAME TO REPLAY ITS SEEDED DISPATCH)</h3>
+      <section class="card block"><h3>14-DAY EDITION ARCHIVE — CLICK A DAY TO PLAY ITS SEEDED DISPATCH</h3>
         <div class="archive">${archive}</div></section>
     </div>
     <section class="card block"><h3>ACHIEVEMENTS WALL — INK STAMPS</h3><div class="wall">${wall}</div></section>

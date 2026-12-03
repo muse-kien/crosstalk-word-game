@@ -9,7 +9,7 @@
 
 import { buildDailyEdition } from './puzzle.js';
 import {
-  advance, clearUnlocked, createGame, currentWire, cycleTile, loadProfile,
+  HINTS, advance, clearUnlocked, createGame, currentWire, cycleTile, loadProfile,
   moveCursor, recordEdition, saveProfile, setTile, swapRails, transmit, undo, useHint,
 } from './game.js';
 import { renderFront, renderPlay, renderProof, renderStats } from './render.js';
@@ -27,6 +27,7 @@ const view = {
   profile: loadProfile(),
   editionNo: 1,
   dateLabel: '',
+  todayISO: '',
   hintOpen: false,
   soundOn: true,
 };
@@ -52,8 +53,21 @@ function newDailyGame() {
   dateString = todayString();
   view.editionNo = editionNumber(dateString);
   view.dateLabel = dateString;
+  view.todayISO = dateString;
   view.game = createGame(buildDailyEdition(dateString));
   totalElapsed = 0;
+}
+
+/** Load one date's seeded Dispatch from the Archive and play it. */
+function replayDate(iso) {
+  dateString = iso;
+  view.editionNo = editionNumber(iso);
+  view.dateLabel = iso;
+  view.game = createGame(buildDailyEdition(iso));
+  totalElapsed = 0;
+  view.screen = 'play';
+  view.hintOpen = false;
+  draw();
 }
 
 // ---- tiny synthesized desk sounds (Web Audio, no assets) ----
@@ -105,7 +119,9 @@ function nextWire() {
     draw();
     return;
   }
-  recordEdition(view.profile, view.game, dateString || '2026-12-02', totalElapsed);
+  // Screenshot scenes run on a staged demo profile: never let one of them
+  // overwrite the player's real saved profile.
+  if (!shotName) recordEdition(view.profile, view.game, dateString || '2026-12-02', totalElapsed);
   view.screen = 'proof';
   draw();
 }
@@ -119,11 +135,26 @@ const actions = {
     const i = Number(el.dataset.index);
     const rect = el.getBoundingClientRect();
     const rel = (ev.clientY - rect.top) / rect.height;
-    if (rel < 0.35) setTile(view.game, i, 'A');
-    else if (rel > 0.65) setTile(view.game, i, 'B');
+    const cur = currentWire(view.game).assignment[i];
+    // Top edge sends a tile to the Ink rail, bottom edge to Vermilion —
+    // and clicking the edge of the rail a tile already rides returns it
+    // to the tape. The middle cycles.
+    if (rel < 0.35) setTile(view.game, i, cur === 'A' ? null : 'A');
+    else if (rel > 0.65) setTile(view.game, i, cur === 'B' ? null : 'B');
     else cycleTile(view.game, i);
     tick(660, 35);
     draw();
+  },
+  eject: () => {
+    const w = currentWire(view.game);
+    setTile(view.game, w.cursor, 'X');
+    tick(520, 35);
+    draw();
+  },
+  copy: () => {
+    const pre = root.querySelector('.slip pre');
+    if (pre) { try { navigator.clipboard?.writeText(pre.textContent); } catch { /* clipboard is a bonus */ } }
+    tick(740, 60);
   },
   undo: () => { undo(view.game); draw(); },
   swap: () => { swapRails(view.game); tick(520, 35); draw(); },
@@ -132,6 +163,7 @@ const actions = {
   hint: (el) => { if (useHint(view.game, el.dataset.hint)) tick(740, 60); view.hintOpen = false; draw(); },
   transmit: () => { if (transmit(view.game)) afterTransmit(); },
   next: nextWire,
+  replay: (el) => { if (el.dataset.date) replayDate(el.dataset.date); },
 };
 
 root.addEventListener('click', (ev) => {
@@ -142,15 +174,18 @@ root.addEventListener('click', (ev) => {
 });
 
 document.addEventListener('keydown', (ev) => {
+  // Browser shortcuts (reload, save, view-source…) are never game input.
+  if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
   if (view.screen !== 'play') {
-    if (ev.key === 'Enter' && view.screen === 'front') startPlay();
+    if (ev.key === 'Enter' && !ev.repeat && view.screen === 'front') startPlay();
     return;
   }
   const game = view.game;
   const w = currentWire(game);
   const key = ev.key;
   if (w.status !== 'playing') {
-    if (key === 'Enter') nextWire();
+    // A held Enter must not blow past the result banner on auto-repeat.
+    if (key === 'Enter' && !ev.repeat) nextWire();
     return;
   }
   let handled = true;
@@ -159,23 +194,39 @@ document.addEventListener('keydown', (ev) => {
   else if (key === 'ArrowUp' || key === 'w' || key === 'W') { setTile(game, w.cursor, 'A'); tick(660, 35); }
   else if (key === 'ArrowDown' || key === 's' || key === 'S') { setTile(game, w.cursor, 'B'); tick(520, 35); }
   else if (key === ' ') cycleTile(game, w.cursor);
-  else if (key === 'x' || key === 'X' || key === 'Backspace') setTile(game, w.cursor, 'X');
-  else if (key === 'Enter') { if (transmit(game)) { afterTransmit(); return; } }
+  else if (key === 'x' || key === 'X') setTile(game, w.cursor, 'X');
+  else if (key === 'Backspace') setTile(game, w.cursor, null);
+  else if (key === 'Enter') { if (!ev.repeat && transmit(game)) { afterTransmit(); return; } }
   else if (key === 'Tab') swapRails(game);
   else if (key === 'u' || key === 'U') undo(game);
   else if (key === 'r' || key === 'R') clearUnlocked(game);
   else if (key === 'h' || key === 'H') view.hintOpen = !view.hintOpen;
+  else if (view.hintOpen && ['1', '2', '3'].includes(key)) {
+    if (useHint(game, HINTS[Number(key) - 1].id)) tick(740, 60);
+    view.hintOpen = false;
+  }
   else handled = false;
   if (handled) { ev.preventDefault(); draw(); }
 });
 
-// One-second desk clock: drives the pace timer only, never puzzle logic.
+// Desk clock: drives the pace timer only, never puzzle logic. It accrues
+// real elapsed seconds from timestamps, so a throttled or hidden tab can
+// neither pause the clock nor stretch it. The anchor advances only by the
+// whole seconds actually credited, so interval jitter and throttled
+// wakes cannot silently discard sub-second remainders.
+let lastTickAt = Date.now();
 setInterval(() => {
-  if (shotName || view.screen !== 'play') return;
   const w = currentWire(view.game);
-  if (!w || w.status !== 'playing') return;
-  w.elapsed += 1;
-  totalElapsed += 1;
+  if (shotName || view.screen !== 'play' || !w || w.status !== 'playing') {
+    lastTickAt = Date.now();
+    return;
+  }
+  const whole = Math.floor((Date.now() - lastTickAt) / 1000);
+  if (whole <= 0) return;
+  lastTickAt += whole * 1000;
+  const delta = Math.min(3600, whole);
+  w.elapsed += delta;
+  totalElapsed += delta;
   const el = root.querySelector('.timer');
   if (el) {
     el.textContent = `⏱ ${String(Math.floor(w.elapsed / 60)).padStart(2, '0')}:${String(w.elapsed % 60).padStart(2, '0')} / PAR ${w.def.parSeconds}s`;
@@ -190,6 +241,7 @@ if (shotName) {
   view.profile = staged.profile;
   view.editionNo = staged.editionNo;
   view.dateLabel = staged.dateLabel;
+  view.todayISO = staged.todayISO || '2026-12-02';
   draw();
   window.__shotReady = true;
 } else {

@@ -41,7 +41,7 @@ export const PAIRS = [
   // Weather & Sky
   [1, 'RAIN', 'WIND'], [1, 'SNOW', 'HAIL'], [1, 'MIST', 'DEWS'], [1, 'STORM', 'CLOUD'],
   [1, 'FROST', 'SLEET'], [1, 'GUSTS', 'WINDS'], [1, 'CLOUD', 'BREEZE'], [1, 'SQUALL', 'ZEPHYR'],
-  [1, 'BREEZE', 'FREEZE'],
+  [1, 'SHOWER', 'SUNSET'],
   // Kitchen & Hearth
   [2, 'OVEN', 'LOAF'], [2, 'RICE', 'PLUM'], [2, 'BREAD', 'STEAM'], [2, 'ROAST', 'THYME'],
   [2, 'HONEY', 'LEMON'], [2, 'SUGAR', 'SPICE'], [2, 'ROAST', 'SIMMER'], [2, 'STEAM', 'KETTLE'],
@@ -71,11 +71,11 @@ export const PAIRS = [
   // Wildlife & Trail
   [9, 'HAWK', 'WREN'], [9, 'WOLF', 'BEAR'], [9, 'CRAB', 'FROG'], [9, 'OTTER', 'MOOSE'],
   [9, 'EAGLE', 'SNAKE'], [9, 'ZEBRA', 'HYENA'], [9, 'OTTER', 'BADGER'], [9, 'EAGLE', 'JAGUAR'],
-  [9, 'FALCON', 'COUGAR'], [9, 'MONKEY', 'DONKEY'],
+  [9, 'FALCON', 'COUGAR'], [9, 'BOBCAT', 'JACKAL'],
   // Cinema & Noir
   [10, 'NOIR', 'REEL'], [10, 'FILM', 'CAST'], [10, 'ACTOR', 'SCENE'], [10, 'DRAMA', 'GENRE'],
   [10, 'MOVIE', 'REELS'], [10, 'ACTOR', 'SCREEN'], [10, 'SCENE', 'CINEMA'], [10, 'CAMERA', 'STUDIO'],
-  [10, 'SCREEN', 'SCRIPT'],
+  [10, 'SCREEN', 'FINALE'],
   // Finance & Ledger
   [11, 'BOND', 'MINT'], [11, 'COIN', 'BANK'], [11, 'CASH', 'LOAN'], [11, 'MONEY', 'BANKS'],
   [11, 'TRADE', 'STOCK'], [11, 'PRICE', 'VALUE'], [11, 'TRADE', 'BANKER'], [11, 'MONEY', 'LENDER'],
