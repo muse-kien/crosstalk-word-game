@@ -15,8 +15,8 @@ import { buildDailyEdition, buildEdition, evaluateSplit, interleave, railWord } 
 import { scoreWire } from '../game/src/scoring.js';
 import { createGame, setTile, transmit, advance, useHint } from '../game/src/game.js';
 import { isWord } from '../game/src/wordbank.js';
-import { coachStep } from '../game/src/render.js';
-import { stageProof } from '../game/src/shots.js';
+import { coachStep, peakCombo, renderPlay, renderProof, transmitBlocker } from '../game/src/render.js';
+import { demoProfile, stageProof } from '../game/src/shots.js';
 
 // 1. Same seed -> same stream, same edition, same daily date -> same wires.
 {
@@ -165,6 +165,38 @@ import { stageProof } from '../game/src/shots.js';
   assert.equal(transmit(pg).solved, true);
   assert.match(coachStep(pg).title, /CLEARED/);
   console.log('ok 8 - scored proofs pinned (3050 / 3025); Training Wire coach steps are deterministic');
+}
+
+// 9. v4 presentation invariants: the new readouts are pure functions of
+// the recorded state — the TRANSMIT blocker names only the two silent
+// blockers, and the proof sheet's peak combo / top wire derive from the
+// pinned seed-3 results without touching a single score.
+{
+  const g = createGame(buildEdition(18));
+  assert.equal(transmitBlocker(g), null); // tiles still on the tape: silent
+  g.wire.def.tiles.forEach((t, i) => setTile(g, i, t.rail));
+  assert.equal(transmitBlocker(g), null); // canonical split: TRANSMIT armed
+  const ai = g.wire.assignment.findIndex((a) => a === 'A');
+  setTile(g, ai, 'B'); // every tile placed, counts now 3 + 5 on a 4 + 4 wire
+  assert.match(transmitBlocker(g), /RAILS MUST READ 4 \+ 4 LETTERS — NOW 3 \+ 5/);
+
+  const w4 = buildEdition(18).wires[3];
+  assert.equal(w4.hasStatic, true);
+  const gs = createGame({ seed: 18, wires: [w4] });
+  w4.tiles.forEach((t, i) => setTile(gs, i, t.rail));
+  assert.equal(transmitBlocker(gs), null); // rogue tile ejected: armed
+  setTile(gs, w4.tiles.findIndex((t) => t.rail === 'X'), 'A');
+  assert.match(transmitBlocker(gs), /STATIC CLIP/);
+
+  const proof = stageProof(3);
+  assert.equal(peakCombo(proof.game.results), 5);
+  const proofHtml = renderProof({ game: proof.game, profile: demoProfile(), editionNo: 42, dateLabel: 'DEC 02 · DAILY EDITION' });
+  assert.match(proofHtml, /TOP WIRE/);
+  assert.match(proofHtml, /PEAK COMBO/);
+  const playHtml = renderPlay({ game: g, profile: demoProfile(), editionNo: 1, dateLabel: '', practice: false, hintOpen: false, soundOn: true });
+  assert.match(playHtml, /SORTED <b class="num">8\/8<\/b> TILES/);
+  assert.match(playHtml, /armnote/);
+  console.log('ok 9 - v4 readouts: TRANSMIT blocker, peak combo and top wire derive from recorded state only');
 }
 
 console.log('ALL TESTS PASSED');

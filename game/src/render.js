@@ -75,6 +75,8 @@ export function renderFront(view) {
       </div>
       <button class="cta" data-action="play">▶ PLAY DAILY DISPATCH — 5 WIRES</button>
       <button class="cta ghost" data-action="practice">▸ NEW AT THE DESK? RUN THE TRAINING WIRE FIRST</button>
+      <p class="front-keys">KEYBOARD-FIRST DESK: <kbd>←</kbd><kbd>→</kbd> move along the tape ·
+      <kbd>↑</kbd><kbd>↓</kbd> sort the tile · <kbd>Enter</kbd> TRANSMIT — or click a tile's top / bottom edge.</p>
       <div class="modes">
         <div class="mode card"><b>THE TRAINING WIRE — 2-MINUTE ONBOARDING</b><span>One gentle 4+4 wire with the Desk Coach at your elbow: it watches your tape and tells you the next move until your first clear. Unscored — your profile never hears about it.</span></div>
         <div class="mode card"><b>THE DAILY DISPATCH — 5 WIRES</b><span>4+4 → 5+5 → 5+6 → 5+5 + 1 static letter → 6+6 blind. One seeded edition a day; past editions wait in the Archive.</span></div>
@@ -183,12 +185,53 @@ export function coachStep(game) {
   };
 }
 
+/** Progress dots for the coach's three steps: the step titles already
+ *  carry "STEP n OF 3", so the dots are read straight off the title —
+ *  feedback and post-mortem notes sit past step 3, so they show full. */
+function coachDots(title) {
+  const m = /STEP (\d) OF 3/.exec(title);
+  const n = m ? Number(m[1]) : 3;
+  return '●'.repeat(n) + '○'.repeat(3 - n);
+}
+
 function coachHtml(view) {
   const step = coachStep(view.game);
   return `<section class="coach card" aria-label="Desk Coach">
     <span class="coach-tag">DESK COACH</span>
-    <div><b>${step.title}</b><p>${step.body}</p></div>
+    <div><b>${step.title}</b><span class="coach-dots" aria-hidden="true">${coachDots(step.title)}</span><p>${step.body}</p></div>
   </section>`;
+}
+
+/**
+ * Why TRANSMIT is still dark, in plain language — a pure function of
+ * the wire state, mirroring canTransmit's own conditions. Returns null
+ * whenever the button is armed, the wire is resolved, or tiles are
+ * still riding the tape (the SORTED readout already covers that case):
+ * the note appears only for the two silent blockers a first-timer
+ * cannot see — the rogue static letter and the rail counts.
+ */
+export function transmitBlocker(game) {
+  const w = currentWire(game);
+  if (!w || w.status !== 'playing' || canTransmit(game)) return null;
+  const counts = railCounts(game);
+  if (counts.free > 0) return null;
+  if (w.def.hasStatic && counts.x !== 1) {
+    return 'TRANSMIT NEEDS EXACTLY ONE TILE IN THE ✕ STATIC CLIP — THE ROGUE LETTER RIDES THERE, NOT ON A RAIL';
+  }
+  return `RAILS MUST READ ${w.def.lenA} + ${w.def.lenB} LETTERS — NOW ${counts.a} + ${counts.b}: RE-SORT A TILE OR SWAP RAILS ⇅`;
+}
+
+/** The edition's peak combo, read back off the recorded score lines —
+ *  the same "Combo xN" lines the proof sheet's breakdown already shows. */
+export function peakCombo(results) {
+  let peak = 0;
+  for (const r of results) {
+    for (const [k] of r.lines) {
+      const m = /^Combo x(\d+)/.exec(k);
+      if (m) peak = Math.max(peak, Number(m[1]));
+    }
+  }
+  return peak;
 }
 
 // ---------------- Play screen ----------------
@@ -263,14 +306,16 @@ export function renderPlay(view) {
   const banner = resolved && result ? `<div class="banner ${result.solved ? 'win' : 'lose'}">
       <b>${result.solved ? `✓ WIRE ${w.def.number} CLEARED — ${result.playedA} / ${result.playedB}` : `✕ WIRE ${w.def.number} MISSED — ANSWER: ${w.def.wordA} / ${w.def.wordB}`}</b>
       ${result.altWire ? '<span class="stamp gold">★ ALT-WIRE BONUS +75 — your split beat the pressroom!</span>' : ''}
-      <span class="breakdown">${result.lines.map(([k, v]) => `${k} <b class="num">+${v}</b>`).join(' · ')}</span>
+      <span class="breakdown">${result.lines.map(([k, v]) => `<span class="${k.startsWith('Combo') ? 'combo-line' : ''}">${k} <b class="num">+${v}</b></span>`).join(' · ')}</span>
       <button class="cta small" data-action="next">${view.practice ? 'FINISH TRAINING →' : game.wireIndex + 1 >= game.edition.wires.length ? 'SEE PROOF SHEET ↵' : 'NEXT WIRE →'}</button>
     </div>` : '';
   const hintTray = view.hintOpen ? `<div class="hints">${HINTS.map((h) => `
       <button class="hint card" data-action="hint" data-hint="${h.id}" ${game.ink < h.cost ? 'disabled' : ''}>
       <b>${h.name} — ${h.cost}◆</b><span>${h.blurb}</span></button>`).join('')}</div>` : '';
   const comboPill = !resolved && game.combo >= 1
-    ? `<span class="pill combo" title="Back-to-back clears pay a combo bonus">COMBO ×${game.combo + 1} — NEXT CLEAR +${game.combo * 25}</span>` : '';
+    ? `<span class="pill combo${game.combo >= 2 ? ' hot' : ''}" title="Back-to-back clears pay a combo bonus">COMBO ×${game.combo + 1} — NEXT CLEAR +${game.combo * 25}</span>` : '';
+  const blocker = resolved ? null : transmitBlocker(game);
+  const lastLamp = !resolved && LAMPS_PER_WIRE - w.lampsUsed === 1;
   return `${masthead(view)}
   <main class="play">
     ${view.practice ? coachHtml(view) : ''}
@@ -280,7 +325,8 @@ export function renderPlay(view) {
       ${w.def.blind ? '<span class="stamp err">BLIND WIRE — NO CLUE</span>' : `<span class="pill">DESK BEAT: ${w.def.beat.toUpperCase()}</span>`}
       ${comboPill}
       <span class="targets">RAILS TAKE <b class="num">${w.def.lenA} + ${w.def.lenB}</b> LETTERS${w.def.hasStatic ? ' + 1 STATIC ✕' : ''}</span>
-      <span class="lamps">SIGNALS ${lampsHtml(w.lampsUsed)}</span>
+      <span class="sorted">SORTED <b class="num">${counts.a + counts.b + counts.x}/${w.def.tiles.length}</b> TILES</span>
+      <span class="lamps${lastLamp ? ' urgent' : ''}">SIGNALS ${lampsHtml(w.lampsUsed)}${lastLamp ? '<span class="lamp-note">LAST LAMP</span>' : ''}</span>
       <span class="timer num">⏱ ${String(Math.floor(w.elapsed / 60)).padStart(2, '0')}:${String(w.elapsed % 60).padStart(2, '0')} / PAR ${w.def.parSeconds}s</span>
     </div>
     <section class="stage card">
@@ -297,6 +343,7 @@ export function renderPlay(view) {
       <button data-action="swap">SWAP RAILS ⇅ (Tab)</button>
       <button data-action="clear">CLEAR (R)</button>
       <button data-action="hints">HINT TRAY (H) — ◆ ${game.ink}</button>
+      ${blocker ? `<span class="armnote">⚠ ${blocker}</span>` : ''}
       <button class="transmit" data-action="transmit" ${canTransmit(game) ? '' : 'disabled'}>TRANSMIT ↵</button>
     </div>
     ${hintTray}
@@ -311,17 +358,20 @@ export function renderProof(view) {
   const game = view.game;
   const cleared = clearedCount(game);
   const league = leagueFor(view.profile.xp);
-  const rows = game.results.map((r, i) => `<tr>
-      <td class="num">W${i + 1}</td><td><b>${r.solved ? r.playedA : r.wire.wordA}</b> / <b>${r.solved ? r.playedB : r.wire.wordB}</b>${r.altWire ? ' <span class="stamp gold">★ ALT-WIRE +75</span>' : ''}${r.altWire ? ` <small>(press pair: ${r.wire.wordA} / ${r.wire.wordB})</small>` : ''}</td>
+  const peak = peakCombo(game.results);
+  const topPoints = Math.max(-1, ...game.results.filter((r) => r.solved).map((r) => r.points));
+  const topIdx = game.results.findIndex((r) => r.solved && r.points === topPoints);
+  const rows = game.results.map((r, i) => `<tr${i === topIdx ? ' class="topwire"' : ''}>
+      <td class="num">W${i + 1}</td><td><b>${r.solved ? r.playedA : r.wire.wordA}</b> / <b>${r.solved ? r.playedB : r.wire.wordB}</b>${r.altWire ? ' <span class="stamp gold">★ ALT-WIRE +75</span>' : ''}${i === topIdx ? ' <span class="stamp gold">★ TOP WIRE</span>' : ''}${r.altWire ? ` <small>(press pair: ${r.wire.wordA} / ${r.wire.wordB})</small>` : ''}</td>
       <td>${r.wire.blind ? 'Blind' : r.wire.beat}</td>
       <td class="num">${r.solved ? `${r.transmitsUsed}/4 transmits` : 'missed'}</td>
-      <td class="num"><b>${r.points}</b> pts</td></tr>`).join('');
+      <td class="num pts"><b>${r.points}</b> pts</td></tr>`).join('');
   const slip = `CROSSTALK #${view.editionNo} · ${cleared}/5 · ${game.score} pts · Streak 🔥${view.profile.streak}\n${game.results.map((r, i) => `W${i + 1} ${r.solved ? '●'.repeat(4 - r.transmitsUsed) + '○'.repeat(r.transmitsUsed) : '✕✕✕✕'}${r.altWire ? ' ★' : ''}`).join('  ')}`;
   return `${masthead(view)}
   <main class="proof">
     <h1 class="headline">${editionHeadline(cleared)}</h1>
-    <p class="sub">EDITION #${view.editionNo} · ${view.dateLabel} · TOTAL <b class="num">${game.score}</b> PTS · INK LEFT ◆ ${game.ink}</p>
-    <table class="prooftable"><thead><tr><th>Wire</th><th>Unbraided pair</th><th>Desk Beat</th><th>Transmits</th><th>Points</th></tr></thead>
+    <p class="sub">EDITION #${view.editionNo} · ${view.dateLabel} · TOTAL <b class="num">${game.score}</b> PTS · INK LEFT ◆ ${game.ink}${peak >= 2 ? ` · PEAK COMBO <b class="num">×${peak}</b>` : ''}</p>
+    <table class="prooftable"><thead><tr><th>Wire</th><th>Unbraided pair</th><th>Desk Beat</th><th>Transmits</th><th class="pts">Points</th></tr></thead>
     <tbody>${rows}</tbody></table>
     ${proofSummaryHtml(game)}
     <div class="xpbar card"><b>PRESS LEAGUE — ${league.current.name.toUpperCase()}</b>
