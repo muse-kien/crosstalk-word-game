@@ -13,10 +13,10 @@ import assert from 'node:assert/strict';
 import { fnv1a, mulberry32 } from '../game/src/prng.js';
 import { buildDailyEdition, buildEdition, evaluateSplit, interleave, railWord } from '../game/src/puzzle.js';
 import { scoreWire } from '../game/src/scoring.js';
-import { createGame, setTile, transmit, advance, useHint } from '../game/src/game.js';
+import { createGame, railCounts, setTile, transmit, advance, useHint } from '../game/src/game.js';
 import { isWord } from '../game/src/wordbank.js';
-import { coachStep, peakCombo, renderPlay, renderProof, transmitBlocker } from '../game/src/render.js';
-import { demoProfile, stageProof } from '../game/src/shots.js';
+import { coachStep, peakCombo, railReadout, renderPlay, renderProof, transmitBlocker } from '../game/src/render.js';
+import { demoProfile, stagePlay, stageProof, stageSolved, stageStatic } from '../game/tools/shots.js';
 
 // 1. Same seed -> same stream, same edition, same daily date -> same wires.
 {
@@ -167,10 +167,11 @@ import { demoProfile, stageProof } from '../game/src/shots.js';
   console.log('ok 8 - scored proofs pinned (3050 / 3025); Training Wire coach steps are deterministic');
 }
 
-// 9. v4 presentation invariants: the new readouts are pure functions of
+// 9. v4/v5 presentation invariants: the readouts are pure functions of
 // the recorded state — the TRANSMIT blocker names only the two silent
-// blockers, and the proof sheet's peak combo / top wire derive from the
-// pinned seed-3 results without touching a single score.
+// blockers, and the word-first proof sheet prints the pinned seed-3
+// pairs (incl. the genuine BREAM/STEAD Alt-Wire) without touching a
+// single score.
 {
   const g = createGame(buildEdition(18));
   assert.equal(transmitBlocker(g), null); // tiles still on the tape: silent
@@ -191,12 +192,59 @@ import { demoProfile, stageProof } from '../game/src/shots.js';
   const proof = stageProof(3);
   assert.equal(peakCombo(proof.game.results), 5);
   const proofHtml = renderProof({ game: proof.game, profile: demoProfile(), editionNo: 42, dateLabel: 'DEC 02 · DAILY EDITION' });
-  assert.match(proofHtml, /TOP WIRE/);
+  assert.match(proofHtml, /FINAL EDITION — <b class="num">3,025<\/b> PTS/);
+  assert.match(proofHtml, /BREAM/);
+  assert.match(proofHtml, /STEAD/);
+  assert.match(proofHtml, /ALT-WIRE \+75/);
   assert.match(proofHtml, /PEAK COMBO/);
   const playHtml = renderPlay({ game: g, profile: demoProfile(), editionNo: 1, dateLabel: '', practice: false, hintOpen: false, soundOn: true });
-  assert.match(playHtml, /SORTED <b class="num">8\/8<\/b> TILES/);
+  assert.match(playHtml, /8 \/ 8 SORTED/);
   assert.match(playHtml, /armnote/);
-  console.log('ok 9 - v4 readouts: TRANSMIT blocker, peak combo and top wire derive from recorded state only');
+  console.log('ok 9 - readouts: TRANSMIT blocker, peak combo and the word-first proof derive from recorded state only');
+}
+
+// 10. v5 dossier staging: the four frames are one real run of seed 3.
+// The cover sits at 8/10 along the genuine ALT split (the Ink rail
+// already spells BREAM, a complete word; two Vermilion tiles still ride
+// the tape), the solved frame's Wire-2 result is byte-identical to the
+// proof run's, and the static frame parks the rogue letter in the Clip
+// with the run's score exactly the proof sheet's first three wires.
+{
+  const cover = stagePlay(3);
+  assert.equal(cover.game.wireIndex, 1);
+  assert.deepEqual(railCounts(cover.game), { a: 5, b: 3, x: 0, free: 2 });
+  assert.equal(railWord(cover.game.wire.def.tiles, cover.game.wire.assignment, 'A'), 'BREAM');
+  assert.equal(railReadout(cover.game.wire, 'A').state, 'valid');
+  assert.equal(railReadout(cover.game.wire, 'B').state, 'building');
+  assert.equal(cover.game.results[0].points, 450);
+  const coverHtml = renderPlay({ ...cover, practice: false, hintOpen: false, soundOn: true });
+  assert.match(coverHtml, /UNBRAID ONE TAPE INTO TWO WORDS/);
+  assert.match(coverHtml, /ANY 2 WORDS WIN/);
+  assert.match(coverHtml, /BREAM/);
+
+  const solved = stageSolved(3);
+  const proofRun = stageProof(3);
+  assert.equal(solved.game.results.length, 2);
+  assert.equal(solved.game.results[1].altWire, true);
+  assert.equal(solved.game.results[1].playedA, 'BREAM');
+  assert.equal(solved.game.results[1].playedB, 'STEAD');
+  assert.deepEqual(solved.game.results[1], proofRun.game.results[1]);
+  assert.deepEqual(solved.game.results[0], proofRun.game.results[0]);
+  assert.equal(solved.game.score, 1000);
+
+  const stat = stageStatic(3);
+  assert.equal(stat.game.wireIndex, 3);
+  const counts = railCounts(stat.game);
+  assert.equal(counts.x, 1);
+  assert.equal(counts.free, 3);
+  const xi = stat.game.wire.def.tiles.findIndex((t) => t.rail === 'X');
+  assert.equal(stat.game.wire.assignment[xi], 'X');
+  assert.equal(stat.game.wire.def.tiles[xi].ch, 'L');
+  assert.equal(stat.game.score, 450 + 550 + 600);
+  assert.deepEqual(stat.game.results[2], proofRun.game.results[2]);
+  const statHtml = renderPlay({ ...stat, practice: false, hintOpen: false, soundOn: true });
+  assert.match(statHtml, /ROGUE LETTER 'L' EJECTED TO STATIC CLIP \(1\/1\)/);
+  console.log('ok 10 - v5 staging: cover 8/10 on the real ALT split; solved/static frames match the proof run exactly');
 }
 
 console.log('ALL TESTS PASSED');

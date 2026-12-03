@@ -1,9 +1,10 @@
-// CROSSTALK boot: wires the engine (game.js) to the renderer (render.js),
+// CROSSTALK boot: wires the engine (game.js) to the renderers (render.js),
 // keyboard and mouse input, the synthesized desk sounds, and the
-// deterministic screenshot scenes (?shot=<name>&seed=<n>).
+// deterministic demo scenes (?shot=<name>&seed=<n>) the maker captures
+// the entry's screenshots from.
 //
 // In normal play the Daily Dispatch is seeded from today's calendar date
-// (every player worldwide gets the same five wires, offline). Screenshot
+// (every player worldwide gets the same five wires, offline). The demo
 // scenes instead take an explicit numeric seed, so a scene is bit-for-bit
 // repeatable: no unseeded randomness, no wall-clock anywhere in game logic.
 
@@ -13,7 +14,7 @@ import {
   moveCursor, recordEdition, saveProfile, setTile, swapRails, transmit, undo, useHint,
 } from './game.js';
 import { renderFront, renderPlay, renderPracticeDone, renderProof, renderStats } from './render.js';
-import { stageShot } from './shots.js';
+import { stageShot } from '../tools/shots.js';
 
 const root = document.getElementById('app');
 const status = document.getElementById('status');
