@@ -5,6 +5,12 @@
 
 import { leagueFor } from './scoring.js';
 
+/** 3025 -> "3,025", by hand so the figure is identical everywhere
+ *  (toLocaleString would make the render depend on the host locale). */
+export function fmtNum(n) {
+  return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+
 /**
  * The shared masthead. On the play stage it renders slim (Ink, score,
  * sound): streaks, league and profile chrome stay off the board, where
@@ -18,7 +24,7 @@ export function masthead(view, { slim = false } = {}) {
     <span class="issue">ISSUE #${view.editionNo} · ${view.dateLabel} · OFFLINE WIRE</span>
     <span class="chrome">
       <span class="pill gold">◆ ${view.game ? view.game.ink : 3} INK</span>
-      <span class="pill">SCORE <b class="num">${view.game ? view.game.score : 0}</b></span>
+      <span class="pill">SCORE <b class="num">${fmtNum(view.game ? view.game.score : 0)}</b></span>
       ${slim ? '' : `<span class="pill">🔥 <b class="num">${p.streak}</b> DAY STREAK</span>
       <span class="pill league">${league.current.name.toUpperCase()}</span>
       <button class="iconbtn" data-action="stats" title="Press Credentials">STATS</button>`}
@@ -92,7 +98,7 @@ export function renderFront(view) {
       <p>Base 150–400 per wire · <b>+50</b> per unused lamp · <b>+100</b> Clean Press (no Ink) ·
       <b>+75</b> Alt-Wire · <b>+50</b> Par Pace · combo +25/+50/+75/+100 for back-to-back clears.
       You carry <b>◆ Ink Credits</b> (start 3, +1 for a First-Strike solve, max 5◆): Pin Anchor 1◆ ·
-      Rail Heads 1◆ · Clear Line 2◆. Undoing a hint refunds its Ink.</p>
+      Rail Heads 1◆ · Clear Line 2◆. A hint is a commit point — spent Ink never comes back, so a hint cannot be undone.</p>
     </aside>
   </main>`;
 }

@@ -9,7 +9,7 @@
 
 import { clearedCount } from './game.js';
 import { LAMPS_PER_WIRE, editionHeadline } from './scoring.js';
-import { masthead } from './render-front.js';
+import { fmtNum, masthead } from './render-front.js';
 
 /** The edition's peak combo, read back off the recorded score lines —
  *  the same "Combo xN" lines the proof sheet's breakdown already shows. */
@@ -24,15 +24,16 @@ export function peakCombo(results) {
   return peak;
 }
 
-/** 3025 -> "3,025", by hand so the figure is identical everywhere. */
-function fmtNum(n) {
-  return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-}
-
 function pairRow(r, i) {
   const w = r.wire;
+  // The CLIPPED tag names the tile the PLAYER held out of play (recorded
+  // at Transmit), not the canonical rogue tile: with a twin letter in
+  // the tape the two can differ, and only the player's clip is a fact
+  // about this run. Older results without the field fall back to the
+  // canonical tile.
   const xi = w.tiles.findIndex((t) => t.rail === 'X');
-  const tag = `${w.lenA}+${w.lenB} TAPE${w.hasStatic ? ` · CLIPPED ${w.tiles[xi].ch}` : ''}${w.blind ? ' · BLIND' : ''}`;
+  const ci = r.clippedIndex !== undefined && r.clippedIndex >= 0 ? r.clippedIndex : xi;
+  const tag = `${w.lenA}+${w.lenB} TAPE${w.hasStatic ? ` · CLIPPED ${w.tiles[ci].ch}` : ''}${w.blind ? ' · BLIND' : ''}`;
   const pair = r.solved
     ? `<span class="pa">${r.playedA}</span><span class="spine">/</span><span class="pb">${r.playedB}</span>`
     : `<span class="pa missed">${w.wordA}</span><span class="spine">/</span><span class="pb missed">${w.wordB}</span>`;

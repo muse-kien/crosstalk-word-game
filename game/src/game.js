@@ -62,6 +62,19 @@ function snapshot(game) {
   if (w.history.length > 60) w.history.shift();
 }
 
+/**
+ * The Static Clip holds exactly one tile: seating a new one returns any
+ * other unpinned tile sitting there to the tape. Without this a player
+ * could clip a second tile (the clip dock clips the cursor tile) and
+ * strand the wire at counts.x = 2 with TRANSMIT dark and both struck
+ * tiles beyond a mouse click.
+ */
+function evictOtherClips(w, keepIndex) {
+  for (let i = 0; i < w.assignment.length; i += 1) {
+    if (i !== keepIndex && !w.pinned[i] && w.assignment[i] === 'X') w.assignment[i] = null;
+  }
+}
+
 /** Cycle one tile: tape -> Ink rail -> Vermilion rail -> tape. */
 export function cycleTile(game, index) {
   const w = game.wire;
@@ -70,6 +83,7 @@ export function cycleTile(game, index) {
   const cur = w.assignment[index];
   w.assignment[index] = cur === null ? 'A' : cur === 'A' ? 'B' : cur === 'B' && w.def.hasStatic ? 'X' : null;
   if (cur === 'X') w.assignment[index] = null;
+  if (w.assignment[index] === 'X') evictOtherClips(w, index);
   w.cursor = index;
 }
 
@@ -81,6 +95,7 @@ export function setTile(game, index, rail) {
   if (w.assignment[index] === rail) { w.cursor = index; return; }
   snapshot(game);
   w.assignment[index] = rail;
+  if (rail === 'X') evictOtherClips(w, index);
   w.cursor = index;
 }
 
@@ -228,6 +243,11 @@ export function useHint(game, hintId) {
   if (!applied) { w.history.pop(); return false; }
   game.ink -= HINT_COSTS[hintId];
   w.inkUsed += HINT_COSTS[hintId];
+  // A hint is a commit point: the Ink is spent for good. Clearing the
+  // undo history here closes the refund exploit (hint, undo, keep the
+  // rivets, spend the same Ink again); moves made after the hint push
+  // fresh snapshots and stay undoable as usual.
+  w.history = [];
   return true;
 }
 
@@ -270,6 +290,7 @@ export function transmit(game) {
       wire: w.def, solved: true, transmitsUsed: w.lampsUsed, altWire: fb.altWire,
       points: scored.total, lines: scored.lines, playedA: fb.wordA, playedB: fb.wordB,
       inkUsed: w.inkUsed, elapsed: w.elapsed, sawDecoy: w.sawDecoy, staticCorrect: fb.staticCorrect,
+      clippedIndex: w.assignment.findIndex((a) => a === 'X'),
     });
   } else if (w.lampsUsed >= LAMPS_PER_WIRE) {
     game.combo = 0;
@@ -278,6 +299,7 @@ export function transmit(game) {
       wire: w.def, solved: false, transmitsUsed: w.lampsUsed, altWire: false,
       points: 0, lines: [['Missed wire', 0]], playedA: fb.wordA, playedB: fb.wordB,
       inkUsed: w.inkUsed, elapsed: w.elapsed, sawDecoy: w.sawDecoy, staticCorrect: fb.staticCorrect,
+      clippedIndex: w.assignment.findIndex((a) => a === 'X'),
     });
   }
   return fb;

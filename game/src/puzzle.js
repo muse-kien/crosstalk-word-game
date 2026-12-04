@@ -241,9 +241,12 @@ export function evaluateSplit(wire, assignment, forcedSwapped) {
   // A rail whose tiles are exactly the canonical ones (under the better
   // orientation) has stolen nothing from the other rail: on a static
   // wire, where the rogue letter alone can garble the far rail, such a
-  // rail reads LOCKED, not VALID DECOY.
+  // rail reads LOCKED, not VALID DECOY. The static tile itself is never
+  // exact: under the swapped orientation the naive rail flip would map
+  // its 'X' to 'A' and count a clipped rogue as a canonical Ink tile,
+  // flipping LOCKED / VALID DECOY stamps (and sawDecoy) under a swap.
   const railIsExact = (rail) => tiles.every((t, i) => assignment[i] !== rail
-    || (swapped ? (t.rail === 'A' ? 'B' : 'A') : t.rail) === rail);
+    || (t.rail !== 'X' && (swapped ? (t.rail === 'A' ? 'B' : 'A') : t.rail) === rail));
   const stampFor = (valid, otherValid, rail) => {
     if (!valid) return 'GARBLED';
     if (otherValid) return 'LOCKED';

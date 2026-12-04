@@ -1,18 +1,21 @@
 // Screenshot scenes for CROSSTALK, behind ?shot=<name>&seed=<n>.
 //
 // Each scene drives the real engine (game.js) forward with the seeded
-// edition for that seed — no staged artwork, no fake state. The four
-// dossier frames tell one run of one edition (seed 3, the Dec 02
-// Dispatch) from mid-solve to proof sheet:
+// edition for that seed — no staged artwork, no fake state. Three of
+// the four dossier frames tell one run of one edition (seed 3) from
+// mid-solve to proof sheet; the third frame is the Front Page itself,
+// so the rules and controls the brief asks screenshots to carry are
+// in the dossier, not just in the app:
 //
 //   play   — Wire 2 at 8/10 along a genuine ALT-WIRE split (BREAM/STEAD
 //            on a BREAD/STEAM tape), after one near-miss Transmit;
 //   solved — the same wire one move later: ALT split completed and
 //            transmitted, its result identical to the proof run's;
-//   static — Wire 4 mid-solve, the rogue letter already in the Clip;
+//   front  — the Front Page: masthead, the WIND/RAIN worked example,
+//            HOW TO PLAY and the controls;
 //   proof  — the whole Dispatch played through (stageProof below).
 //
-// Wires 1–3 of the play/solved/static scenes follow the exact plan
+// Wires 1–3 of the play/solved scenes follow the exact plan
 // stageProof uses (same transmits, same elapsed stamps), so every score
 // a frame shows is the score the proof sheet later prints for it.
 
@@ -129,11 +132,13 @@ export function demoProfile() {
   return p;
 }
 
-// All four dossier scenes stage the same filed edition — the Dec 02
-// Dispatch, which the demo profile's archive already holds at 5/5 — so
-// the mid-play frames and the proof sheet never show the same puzzles
-// under two different issue labels.
-const SHOT_META = { editionNo: 42, dateLabel: 'DEC 02 · DAILY EDITION', todayISO: '2026-12-02' };
+// The dossier scenes stage one seeded exhibition edition (seed 3) —
+// NOT a real day's Daily Dispatch — so the banner says exactly that
+// and names no date. (The demo profile is a fictional career; the
+// archive anchor date below only steers the stats screen's window,
+// and its 2026-12-02 filing is why stageProof must not re-record the
+// exhibition's score into it.)
+const SHOT_META = { editionNo: 42, dateLabel: 'SEEDED EXHIBITION', todayISO: '2026-12-02' };
 
 /**
  * Drive Wire 2 of the edition to 8/10 along its ALT-WIRE split: one
@@ -185,24 +190,10 @@ export function stageSolved(seed) {
   return { screen: 'play', game, profile: demoProfile(), ...SHOT_META };
 }
 
-/** Static scene: Wire 4 mid-solve — rogue letter clipped, 3 tiles left. */
-export function stageStatic(seed) {
+/** Front scene: the Front Page itself — masthead, worked example, HOW TO PLAY. */
+export function stageFront(seed) {
   const game = createGame(buildEdition(seed));
-  playWire(game, { transmits: 1, elapsed: 38 });
-  advance(game);
-  playWire(game, { transmits: 2, elapsed: 52, alt: true });
-  advance(game);
-  playWire(game, { transmits: 1, elapsed: 64, alt: true });
-  advance(game);
-  const w = game.wire;
-  failOnce(game);
-  const canon = canonicalAssignment(w.def);
-  const movable = w.def.tiles.map((t, i) => (t.rail === 'X' ? -1 : i)).filter((i) => i >= 0);
-  const leave = new Set(movable.slice(-3));
-  canon.forEach((rail, i) => { if (!leave.has(i)) setTile(game, i, rail); });
-  w.cursor = Math.min(...leave);
-  w.elapsed = 63;
-  return { screen: 'play', game, profile: demoProfile(), ...SHOT_META };
+  return { screen: 'front', game, profile: demoProfile(), ...SHOT_META };
 }
 
 /** Proof scene: the whole Dispatch played through, Alt-Wire tried on Wires 2–3. */
@@ -231,7 +222,7 @@ export function stageProof(seed) {
 export function stageShot(name, seed) {
   if (name === 'play') return stagePlay(seed);
   if (name === 'solved') return stageSolved(seed);
-  if (name === 'static') return stageStatic(seed);
+  if (name === 'front') return stageFront(seed);
   if (name === 'proof') return stageProof(seed);
   if (name === 'stats') {
     const game = createGame(buildEdition(seed));

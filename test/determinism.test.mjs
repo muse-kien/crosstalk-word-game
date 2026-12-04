@@ -13,10 +13,10 @@ import assert from 'node:assert/strict';
 import { fnv1a, mulberry32 } from '../game/src/prng.js';
 import { buildDailyEdition, buildEdition, evaluateSplit, interleave, railWord } from '../game/src/puzzle.js';
 import { scoreWire } from '../game/src/scoring.js';
-import { createGame, railCounts, setTile, transmit, advance, useHint } from '../game/src/game.js';
+import { createGame, canTransmit, cycleTile, railCounts, setTile, transmit, advance, undo, useHint } from '../game/src/game.js';
 import { isWord } from '../game/src/wordbank.js';
-import { coachStep, peakCombo, railReadout, renderPlay, renderProof, transmitBlocker } from '../game/src/render.js';
-import { demoProfile, stagePlay, stageProof, stageSolved, stageStatic } from '../game/tools/shots.js';
+import { coachStep, contextLine, fmtNum, peakCombo, railReadout, renderFront, renderPlay, renderProof, transmitBlocker } from '../game/src/render.js';
+import { demoProfile, stageFront, stagePlay, stageProof, stageSolved } from '../game/tools/shots.js';
 
 // 1. Same seed -> same stream, same edition, same daily date -> same wires.
 {
@@ -203,12 +203,13 @@ import { demoProfile, stagePlay, stageProof, stageSolved, stageStatic } from '..
   console.log('ok 9 - readouts: TRANSMIT blocker, peak combo and the word-first proof derive from recorded state only');
 }
 
-// 10. v5 dossier staging: the four frames are one real run of seed 3.
+// 10. v5/v6 dossier staging: the play frames are one real run of seed 3.
 // The cover sits at 8/10 along the genuine ALT split (the Ink rail
 // already spells BREAM, a complete word; two Vermilion tiles still ride
 // the tape), the solved frame's Wire-2 result is byte-identical to the
-// proof run's, and the static frame parks the rogue letter in the Clip
-// with the run's score exactly the proof sheet's first three wires.
+// proof run's, and the third frame is the Front Page itself — worked
+// example, HOW TO PLAY and controls under the honest exhibition
+// banner (the staged edition is seed 3, not a real day's Dispatch).
 {
   const cover = stagePlay(3);
   assert.equal(cover.game.wireIndex, 1);
@@ -221,6 +222,7 @@ import { demoProfile, stagePlay, stageProof, stageSolved, stageStatic } from '..
   assert.match(coverHtml, /UNBRAID ONE TAPE INTO TWO WORDS/);
   assert.match(coverHtml, /ANY 2 WORDS WIN/);
   assert.match(coverHtml, /BREAM/);
+  assert.match(coverHtml, /SEEDED EXHIBITION/);
 
   const solved = stageSolved(3);
   const proofRun = stageProof(3);
@@ -232,19 +234,153 @@ import { demoProfile, stagePlay, stageProof, stageSolved, stageStatic } from '..
   assert.deepEqual(solved.game.results[0], proofRun.game.results[0]);
   assert.equal(solved.game.score, 1000);
 
-  const stat = stageStatic(3);
-  assert.equal(stat.game.wireIndex, 3);
-  const counts = railCounts(stat.game);
-  assert.equal(counts.x, 1);
-  assert.equal(counts.free, 3);
-  const xi = stat.game.wire.def.tiles.findIndex((t) => t.rail === 'X');
-  assert.equal(stat.game.wire.assignment[xi], 'X');
-  assert.equal(stat.game.wire.def.tiles[xi].ch, 'L');
-  assert.equal(stat.game.score, 450 + 550 + 600);
-  assert.deepEqual(stat.game.results[2], proofRun.game.results[2]);
-  const statHtml = renderPlay({ ...stat, practice: false, hintOpen: false, soundOn: true });
-  assert.match(statHtml, /ROGUE LETTER 'L' EJECTED TO STATIC CLIP \(1\/1\)/);
-  console.log('ok 10 - v5 staging: cover 8/10 on the real ALT split; solved/static frames match the proof run exactly');
+  const front = stageFront(3);
+  assert.equal(front.screen, 'front');
+  const frontHtml = renderFront({ ...front, soundOn: true });
+  assert.match(frontHtml, /HOW TO PLAY/);
+  assert.match(frontHtml, /W I N D/);
+  assert.match(frontHtml, /R A I N/);
+  assert.match(frontHtml, /CONTROLS/);
+  assert.match(frontHtml, /SEEDED EXHIBITION/);
+  assert.doesNotMatch(frontHtml, /DEC 02/);
+  console.log('ok 10 - v6 staging: cover 8/10 on the real ALT split; solved frame matches the proof run; front frame carries the rulebook');
+}
+
+// 11. v6 dictionary completion (SPEC-CT-2): genuine common words now
+// validate across A–Z — in v5 the list stopped at GYRO, so most H–Z
+// words were rejected — and the proper nouns are gone. PAIRS is
+// untouched (the pinned proofs in test 8 already prove that).
+{
+  for (const w of ['STORE', 'TIME', 'WORD', 'PINK', 'SEAT', 'HELLO', 'WIRE', 'TAPE',
+    'READ', 'WORK', 'PLAY', 'SALT', 'STAR', 'WORLD', 'HOUSE', 'LIGHT', 'WATER', 'MUSIC',
+    'NIGHT', 'HAPPY', 'QUEEN', 'JUMP', 'KING', 'LONG', 'MAKE', 'OVER', 'VERY', 'WANT',
+    'YEAR', 'HIDES']) {
+    assert.equal(isWord(w), true, `${w} must validate`);
+  }
+  for (const w of ['ERIC', 'ERIN', 'ERMA', 'ERNEST', 'FRANCE', 'FRENCH', 'GREEK', 'GIPSY']) {
+    assert.equal(isWord(w), false, `${w} must not validate`);
+  }
+  console.log('ok 11 - dictionary: common A–Z words validate; proper nouns pruned');
+}
+
+// 12. v6 clip reporting (SPEC-CT-3): the context line and the proof
+// sheet name the tile the PLAYER clipped, never the canonical rogue
+// letter — the old line leaked the answer whenever any tile was
+// clipped, and contradicted the Clip dock on a non-canonical clip.
+{
+  const w4 = buildEdition(3).wires[3];
+  assert.equal(w4.hasStatic, true);
+  const xi = w4.tiles.findIndex((t) => t.rail === 'X');
+  assert.equal(w4.tiles[xi].ch, 'L');
+  const other = w4.tiles.findIndex((t) => t.rail !== 'X' && t.ch !== 'L');
+  const g = createGame({ seed: 3, wires: [w4] });
+  setTile(g, other, 'X');
+  assert.equal(contextLine(g.wire, railCounts(g)),
+    `WIRE 4 INTERFERENCE — STATIC CLIP: TILE '${w4.tiles[other].ch}' HELD OUT OF PLAY (1/1)`);
+  const g2 = createGame({ seed: 3, wires: [w4] });
+  setTile(g2, xi, 'X');
+  assert.match(contextLine(g2.wire, railCounts(g2)), /TILE 'L' HELD OUT OF PLAY \(1\/1\)/);
+
+  const proofRun = stageProof(3);
+  assert.equal(proofRun.game.results[3].clippedIndex, xi);
+  const proofHtml = renderProof({ game: proofRun.game, profile: demoProfile(), editionNo: 42, dateLabel: 'SEEDED EXHIBITION' });
+  assert.match(proofHtml, /CLIPPED L/);
+  const fake = {
+    wire: w4, solved: true, transmitsUsed: 1, altWire: false, points: 10,
+    lines: [['Base', 10]], playedA: w4.wordA, playedB: w4.wordB,
+    inkUsed: 0, elapsed: 10, sawDecoy: false, staticCorrect: false, clippedIndex: other,
+  };
+  const fakeHtml = renderProof({
+    game: { results: [fake], score: 10, ink: 3 }, profile: demoProfile(), editionNo: 42, dateLabel: 'SEEDED EXHIBITION',
+  });
+  assert.match(fakeHtml, new RegExp(`CLIPPED ${w4.tiles[other].ch}`));
+  assert.doesNotMatch(fakeHtml, /CLIPPED L/);
+  console.log('ok 12 - clip reporting names the player\'s clipped tile, not the canonical rogue');
+}
+
+// 13. v6 single-clip invariant (SPEC-CT-4): clipping a second tile
+// evicts the first, so counts.x can never reach 2 and strand the wire
+// with TRANSMIT dark; the struck tape cell renders as a button, so a
+// clipped tile can always be clicked back.
+{
+  const w4 = buildEdition(3).wires[3];
+  const g = createGame({ seed: 3, wires: [w4] });
+  const [a, b, c] = w4.tiles.map((t, i) => (t.rail !== 'X' ? i : -1)).filter((i) => i >= 0);
+  setTile(g, a, 'X');
+  assert.equal(railCounts(g).x, 1);
+  setTile(g, b, 'X');
+  assert.equal(railCounts(g).x, 1);
+  assert.equal(g.wire.assignment[a], null);
+  assert.equal(g.wire.assignment[b], 'X');
+  setTile(g, c, 'B');
+  setTile(g, a, 'X');
+  cycleTile(g, c); // B -> X: evicts a
+  assert.equal(railCounts(g).x, 1);
+  assert.equal(g.wire.assignment[a], null);
+  assert.equal(g.wire.assignment[c], 'X');
+  const html = renderPlay({ game: g, profile: demoProfile(), editionNo: 42, dateLabel: 'SEEDED EXHIBITION', practice: false, hintOpen: false, soundOn: true });
+  assert.match(html, /<button class="ghostcell struck" data-action="tile"/);
+  w4.tiles.forEach((t, i) => setTile(g, i, t.rail));
+  assert.equal(canTransmit(g), true);
+  console.log('ok 13 - single-clip invariant: a second clip evicts the first; struck cell is clickable');
+}
+
+// 14. v6 hint commit point (SPEC-CT-5): a hint spends its Ink for
+// good — undo right after a hint is a no-op (the refund exploit is
+// closed), while moves made after the hint stay undoable.
+{
+  const g = createGame(buildEdition(18));
+  const inkBefore = g.ink;
+  assert.equal(useHint(g, 'pin'), true);
+  assert.equal(g.ink, inkBefore - 1);
+  const pinnedAfter = g.wire.pinned.slice();
+  const assignAfter = g.wire.assignment.slice();
+  undo(g);
+  assert.equal(g.ink, inkBefore - 1);
+  assert.deepEqual(g.wire.pinned, pinnedAfter);
+  assert.deepEqual(g.wire.assignment, assignAfter);
+  const free = g.wire.assignment.findIndex((v) => v === null);
+  assert.ok(free >= 0);
+  setTile(g, free, 'A');
+  undo(g);
+  assert.equal(g.wire.assignment[free], null);
+  console.log('ok 14 - hints are commit points: no Ink refund via undo; later moves still undo');
+}
+
+// 15. v6 minor pack (SPEC-CT-6): (a) an 'X' tile is never "exact", so
+// LOCKED / VALID DECOY stamps are invariant under a wholesale rail
+// swap; (b) the masthead score pill goes through fmtNum like the
+// proof sheet's figures.
+{
+  const wire = {
+    number: 4, beat: null, blind: false, wordA: 'TEAM', wordB: 'BIRD', lenA: 4, lenB: 4,
+    hasStatic: true, parSeconds: 90, basePoints: 300,
+    tiles: [
+      { ch: 'B', rail: 'B' }, { ch: 'T', rail: 'A' }, { ch: 'I', rail: 'B' },
+      { ch: 'E', rail: 'A' }, { ch: 'I', rail: 'X' }, { ch: 'R', rail: 'B' },
+      { ch: 'A', rail: 'A' }, { ch: 'D', rail: 'B' }, { ch: 'M', rail: 'A' },
+    ],
+  };
+  // Swapped build: canonical B tiles ride rail A and the rogue 'I'
+  // tile sits on rail A in place of the real I, so rail A spells BIRD
+  // while rail B garbles. Under the old railIsExact the clipped rogue
+  // counted as a canonical Ink tile and this rail read LOCKED.
+  const swappedBuild = ['A', 'B', 'B', 'B', 'A', 'A', 'B', 'A', 'B'];
+  const fbS = evaluateSplit(wire, swappedBuild);
+  assert.equal(fbS.wordA, 'BIRD');
+  assert.equal(fbS.stampA, 'VALID DECOY');
+  assert.equal(fbS.stampB, 'GARBLED');
+  const mirror = swappedBuild.map((v) => (v === 'A' ? 'B' : 'A'));
+  const fbM = evaluateSplit(wire, mirror);
+  assert.equal(fbM.wordB, 'BIRD');
+  assert.equal(fbM.stampB, fbS.stampA);
+  assert.equal(fbM.stampA, fbS.stampB);
+
+  assert.equal(fmtNum(3025), '3,025');
+  assert.equal(fmtNum(450), '450');
+  const proofHtml = renderProof({ game: stageProof(3).game, profile: demoProfile(), editionNo: 42, dateLabel: 'SEEDED EXHIBITION' });
+  assert.match(proofHtml, /SCORE <b class="num">3,025<\/b>/);
+  console.log('ok 15 - minor pack: X tile never exact (stamps swap-invariant); masthead score uses fmtNum');
 }
 
 console.log('ALL TESTS PASSED');

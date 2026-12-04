@@ -177,7 +177,7 @@ function loomHtml(w) {
     const a = w.assignment[i];
     const sep = i > 0 && i % segSize === 0 ? ' segstart' : '';
     if (a === 'X') {
-      return `<span class="cell${sel(i)}${sep}"><span class="ghostcell struck"><span class="ghostch">${t.ch}</span><span class="xbadge">×</span></span></span>`;
+      return `<span class="cell${sel(i)}${sep}"><button class="ghostcell struck" data-action="tile" data-index="${i}" aria-label="tile ${t.ch} position ${i + 1}, held in the Static Clip"><span class="ghostch">${t.ch}</span><span class="xbadge">×</span></button></span>`;
     }
     if (a) {
       return `<span class="cell${sel(i)}${sep}"><button class="ghostcell" data-action="tile" data-index="${i}" aria-label="tile ${t.ch} position ${i + 1}, sorted to the ${a === 'A' ? 'Ink' : 'Vermilion'} rail"><span class="ghostch">${t.ch}</span></button></span>`;
@@ -230,12 +230,19 @@ function telemetryHtml(w, counts) {
   </div>`;
 }
 
-/** The Wire-4 callout slot under the strapline; empty on other wires. */
-function contextLine(w, counts) {
+/**
+ * The Wire-4 callout slot under the strapline; empty on other wires.
+ * Once a tile sits in the Clip the line names THAT tile — the letter
+ * the player actually clipped — never the canonical rogue letter,
+ * which would hand out the answer for free (and contradict the Clip
+ * dock whenever the player clipped a different tile).
+ */
+export function contextLine(w, counts) {
   if (w.status !== 'playing' || !w.def.hasStatic) return '';
-  const xi = w.def.tiles.findIndex((t) => t.rail === 'X');
-  const ch = w.def.tiles[xi].ch;
-  if (counts.x === 1) return `WIRE 4 INTERFERENCE — ROGUE LETTER '${ch}' EJECTED TO STATIC CLIP (1/1)`;
+  if (counts.x === 1) {
+    const ci = w.assignment.findIndex((a) => a === 'X');
+    return `WIRE 4 INTERFERENCE — STATIC CLIP: TILE '${w.def.tiles[ci].ch}' HELD OUT OF PLAY (1/1)`;
+  }
   return 'WIRE 4 INTERFERENCE — ONE ROGUE LETTER IS JAMMING THE TAPE — CLIP IT WITH [X]';
 }
 

@@ -10,7 +10,7 @@
 // screenshot shows is exactly what a player sees. This module only
 // re-exports the four screens' renderers for main.js and the tests.
 
-export { masthead, renderFront } from './render-front.js';
-export { coachStep, lampsHtml, railReadout, renderPlay, transmitBlocker } from './render-play.js';
+export { fmtNum, masthead, renderFront } from './render-front.js';
+export { coachStep, contextLine, lampsHtml, railReadout, renderPlay, transmitBlocker } from './render-play.js';
 export { peakCombo, renderPracticeDone, renderProof } from './render-proof.js';
 export { renderStats } from './render-stats.js';
