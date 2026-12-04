@@ -6,9 +6,9 @@
 // routing tick — so the screenshots prove letter order never changes,
 // and each rail's end-readout spells the word that rail currently
 // holds, graded live (✓ VALID WORD / ✕ NOT A WORD after a Transmit).
-// Everything here is a pure function of the engine state in game.js.
+// Everything here is a pure function of the engine state in wire-session.js.
 
-import { HINTS, canTransmit, currentWire, railCounts } from './game.js';
+import { HINTS, canTransmit, currentWire, railCounts } from './wire-session.js';
 import { LAMPS_PER_WIRE } from './scoring.js';
 import { railWord } from './puzzle.js';
 import { isWord } from './wordbank.js';

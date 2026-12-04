@@ -1,7 +1,7 @@
 // The CROSSTALK Press Credentials dossier (the stats screen): career
 // KPIs, the Press League ladder, the transmit distribution, the 14-day
 // edition archive and the achievements wall — all read off the
-// persistent press profile in game.js.
+// persistent press profile in wire-session.js.
 
 import { ACHIEVEMENTS, LEAGUES, leagueFor } from './scoring.js';
 import { masthead } from './render-front.js';

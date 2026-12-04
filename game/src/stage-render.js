@@ -6,7 +6,7 @@
 //   render-proof.js  the word-first Edition Proof Sheet + Training debrief
 //   render-stats.js  the Press Credentials dossier
 //
-// Every screen is built from the engine state in game.js, so what a
+// Every screen is built from the engine state in wire-session.js, so what a
 // screenshot shows is exactly what a player sees. This module only
 // re-exports the four screens' renderers for main.js and the tests.
 

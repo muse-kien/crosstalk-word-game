@@ -7,7 +7,7 @@
 // with the ALT-WIRE rows stamped in brass. One header line carries the
 // final-edition total; the five word pairs own the page.
 
-import { clearedCount } from './game.js';
+import { clearedCount } from './wire-session.js';
 import { LAMPS_PER_WIRE, editionHeadline } from './scoring.js';
 import { fmtNum, masthead } from './render-front.js';
 

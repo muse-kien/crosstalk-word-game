@@ -1,4 +1,4 @@
-// CROSSTALK boot: wires the engine (game.js) to the renderers (render.js),
+// CROSSTALK boot: wires the engine (wire-session.js) to the renderers (stage-render.js),
 // keyboard and mouse input, the synthesized desk sounds, and the
 // deterministic demo scenes (?shot=<name>&seed=<n>) the maker captures
 // the entry's screenshots from.
@@ -12,8 +12,8 @@ import { buildDailyEdition, buildEdition } from './puzzle.js';
 import {
   HINTS, advance, clearUnlocked, createGame, currentWire, cycleTile, loadProfile,
   moveCursor, recordEdition, saveProfile, setTile, swapRails, transmit, undo, useHint,
-} from './game.js';
-import { renderFront, renderPlay, renderPracticeDone, renderProof, renderStats } from './render.js';
+} from './wire-session.js';
+import { renderFront, renderPlay, renderPracticeDone, renderProof, renderStats } from './stage-render.js';
 import { stageShot } from '../tools/shots.js';
 
 const root = document.getElementById('app');
@@ -265,6 +265,7 @@ setInterval(() => {
 if (shotName) {
   const staged = stageShot(shotName, shotSeed);
   view.screen = staged.screen;
+  view.practice = staged.practice ?? false;
   view.game = staged.game;
   view.profile = staged.profile;
   view.editionNo = staged.editionNo;

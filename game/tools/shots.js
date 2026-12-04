@@ -1,6 +1,6 @@
 // Screenshot scenes for CROSSTALK, behind ?shot=<name>&seed=<n>.
 //
-// Each scene drives the real engine (game.js) forward with the seeded
+// Each scene drives the real engine (wire-session.js) forward with the seeded
 // edition for that seed — no staged artwork, no fake state. Three of
 // the four dossier frames tell one run of one edition (seed 3) from
 // mid-solve to proof sheet; the third frame is the Front Page itself,
@@ -15,13 +15,27 @@
 //            HOW TO PLAY and the controls;
 //   proof  — the whole Dispatch played through (stageProof below).
 //
+// v7 adds two more scenes, staged exactly the same way (the real
+// engine driven to a real state, nothing drawn by hand):
+//
+//   wire4    — Wire 4 of the same seed-3 run, mid-play after one
+//              genuine near-miss: the rogue static letter sits in the
+//              Static Clip and the canonical split is sorted except
+//              its last two rail tiles, so the game's second mechanic
+//              is visible in a frame of its own;
+//   training — the Training Wire (wire 1 of edition 1968, the same
+//              fixed tape main.js's practice mode uses) with every
+//              tile sorted and the Desk Coach on its TRANSMIT step;
+//   training2 — the same Training Wire mid-sort (6 of 8 placed), the
+//              Desk Coach on its KEEP SORTING step.
+//
 // Wires 1–3 of the play/solved scenes follow the exact plan
 // stageProof uses (same transmits, same elapsed stamps), so every score
 // a frame shows is the score the proof sheet later prints for it.
 
 import { buildEdition, evaluateSplit } from '../src/puzzle.js';
-import { advance, createGame, setTile, transmit } from '../src/game.js';
-import { emptyProfile } from '../src/game.js';
+import { advance, createGame, setTile, transmit } from '../src/wire-session.js';
+import { emptyProfile } from '../src/wire-session.js';
 
 function setAssignment(game, assignment) {
   const w = game.wire;
@@ -190,6 +204,67 @@ export function stageSolved(seed) {
   return { screen: 'play', game, profile: demoProfile(), ...SHOT_META };
 }
 
+/**
+ * Wire 4 scene: wires 1–3 played exactly as the proof run plays them,
+ * then Wire 4 itself caught mid-play — one genuine near-miss Transmit
+ * in the log, the rogue static letter clipped into the Static Clip,
+ * and the canonical split sorted except its last two rail tiles. The
+ * proof run later clears this same wire in 2 transmits at 71s, so a
+ * 58s mid-play clock and one spent lamp agree with the proof sheet.
+ */
+export function stageWire4(seed) {
+  const game = createGame(buildEdition(seed));
+  const plan = [
+    { transmits: 1, elapsed: 38 },
+    { transmits: 2, elapsed: 52, alt: true },
+    { transmits: 1, elapsed: 64, alt: true },
+  ];
+  plan.forEach((step) => { playWire(game, step); advance(game); });
+  const w = game.wire;
+  failOnce(game);
+  const canon = canonicalAssignment(w.def);
+  const movable = w.def.tiles.map((t, i) => (t.rail === 'X' ? -1 : i)).filter((i) => i >= 0);
+  const leave = new Set(movable.slice(-2));
+  canon.forEach((rail, i) => { if (!leave.has(i)) setTile(game, i, rail); });
+  w.cursor = Math.min(...leave);
+  w.elapsed = 58;
+  return { screen: 'play', game, profile: demoProfile(), ...SHOT_META };
+}
+
+// The Training Wire is wire 1 of one fixed seeded edition (1968) —
+// the same tape main.js's practice mode builds — played unscored
+// under the Desk Coach. These scenes rebuild that exact game and sort
+// its tape with the engine's own moves; the `practice` flag in the
+// returned view is what makes the renderer show the coach panel.
+const TRAINING_SEED = 1968;
+const TRAINING_META = { editionNo: 42, dateLabel: 'TRAINING DESK · UNSCORED', todayISO: '2026-12-02' };
+
+function trainingGame() {
+  const wire = buildEdition(TRAINING_SEED).wires[0];
+  return createGame({ seed: TRAINING_SEED, wires: [wire] });
+}
+
+/** Training scene, sorted tape: the coach on its TRANSMIT step. */
+export function stageTraining() {
+  const game = trainingGame();
+  const w = game.wire;
+  canonicalAssignment(w.def).forEach((rail, i) => setTile(game, i, rail));
+  w.elapsed = 33;
+  return { screen: 'play', game, profile: demoProfile(), practice: true, ...TRAINING_META };
+}
+
+/** Training scene, mid-sort: 6 of 8 tiles placed, coach on KEEP SORTING. */
+export function stageTrainingMid() {
+  const game = trainingGame();
+  const w = game.wire;
+  const canon = canonicalAssignment(w.def);
+  let placed = 0;
+  canon.forEach((rail, i) => { if (placed < 6) { setTile(game, i, rail); placed += 1; } });
+  w.cursor = canon.findIndex((rail, i) => w.assignment[i] === null);
+  w.elapsed = 18;
+  return { screen: 'play', game, profile: demoProfile(), practice: true, ...TRAINING_META };
+}
+
 /** Front scene: the Front Page itself — masthead, worked example, HOW TO PLAY. */
 export function stageFront(seed) {
   const game = createGame(buildEdition(seed));
@@ -222,6 +297,9 @@ export function stageProof(seed) {
 export function stageShot(name, seed) {
   if (name === 'play') return stagePlay(seed);
   if (name === 'solved') return stageSolved(seed);
+  if (name === 'wire4') return stageWire4(seed);
+  if (name === 'training') return stageTraining();
+  if (name === 'training2') return stageTrainingMid();
   if (name === 'front') return stageFront(seed);
   if (name === 'proof') return stageProof(seed);
   if (name === 'stats') {

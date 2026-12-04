@@ -2,7 +2,7 @@
 // tile assignment, the Static Clip, Ink hints, TRANSMIT resolution and the
 // persistent press profile (streaks, league XP, achievements, archive).
 //
-// The engine is UI-free: render.js draws whatever this state says, and
+// The engine is UI-free: stage-render.js draws whatever this state says, and
 // main.js feeds it keyboard and mouse events. Assignment is an array with
 // one entry per tape tile: 'A' (Ink rail), 'B' (Vermilion rail), 'X'
 // (Static Clip) or null (still on the tape). Pinned tiles were locked by

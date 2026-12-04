@@ -13,9 +13,9 @@ import assert from 'node:assert/strict';
 import { fnv1a, mulberry32 } from '../game/src/prng.js';
 import { buildDailyEdition, buildEdition, evaluateSplit, interleave, railWord } from '../game/src/puzzle.js';
 import { scoreWire } from '../game/src/scoring.js';
-import { createGame, canTransmit, cycleTile, railCounts, setTile, transmit, advance, undo, useHint } from '../game/src/game.js';
+import { createGame, canTransmit, cycleTile, railCounts, setTile, transmit, advance, undo, useHint } from '../game/src/wire-session.js';
 import { isWord } from '../game/src/wordbank.js';
-import { coachStep, contextLine, fmtNum, peakCombo, railReadout, renderFront, renderPlay, renderProof, transmitBlocker } from '../game/src/render.js';
+import { coachStep, contextLine, fmtNum, peakCombo, railReadout, renderFront, renderPlay, renderProof, transmitBlocker } from '../game/src/stage-render.js';
 import { demoProfile, stageFront, stagePlay, stageProof, stageSolved } from '../game/tools/shots.js';
 
 // 1. Same seed -> same stream, same edition, same daily date -> same wires.
